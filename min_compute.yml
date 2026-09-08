@@ -1,0 +1,49 @@
+# Minimum compute for each role.
+#
+# The asymmetry is deliberate. A miner commits a digest and stops; a validator
+# executes every submission on private data. Validators carry the cost that
+# makes the subnet trustless.
+
+version: "0.1.0"
+
+miner:
+  # Nothing at scoring time — a miner serves nothing and is never queried.
+  # These are the requirements to *commit*; training is your own problem and is
+  # not bounded here.
+  cpu:
+    min_cores: 2
+  ram:
+    min_gb: 4
+  storage:
+    min_gb: 20
+  gpu:
+    required: false
+  network:
+    min_download_mbps: 50
+    min_upload_mbps: 50
+
+validator:
+  cpu:
+    min_cores: 16
+    recommended_cores: 32   # reference keypoint extraction is CPU-bound
+  ram:
+    min_gb: 64
+  storage:
+    min_gb: 500             # artifact cache plus the held-out corpus
+    type: ssd
+  gpu:
+    required: true
+    # Not a suggestion. `constants.SUBMISSION_VRAM_GIB` is the budget every
+    # submission is given, and it is consensus-critical: a validator with less
+    # will reject submissions other validators score, and the subnet will
+    # disagree with itself about the same model. There is no parameter cap any
+    # more — this is the bound that replaced it.
+    min_vram_gb: 80
+    recommended: "one A100/H100 80GB, or 2x 48GB (RTX 6000 Ada, L40S)"
+    note: "must equal or exceed constants.SUBMISSION_VRAM_GIB"
+
+  network:
+    min_download_mbps: 500  # submissions are multi-gigabyte, up to 64 per round
+    min_upload_mbps: 100
+  software:
+    - docker

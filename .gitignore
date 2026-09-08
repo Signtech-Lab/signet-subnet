@@ -1,0 +1,43 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Validator state. The held-out corpus is the subnet's core asset and must
+# never reach a public repository — not the clips, not the references, not the
+# rotation history that reveals which clips were drawn when.
+state/
+!state/.gitkeep
+
+# No model weights, ever. Three different things would land here and all three
+# are wrong:
+#
+#   * The owner's trained models. They live outside this repository entirely
+#     (`../mine/`) and are the competitive artifact the subnet exists to
+#     produce. A clone gives a miner the mechanism and the contract, never a
+#     trained model.
+#   * A miner's own weights. Those belong in their submission repository, which
+#     is uploaded to the subnet's store, not committed here.
+#   * The network runtime's assets, which are fetched by digest at build time
+#     (`scripts/fetch_models.sh`) precisely so they are not carried in git.
+#
+# Broad on purpose: a suffix allowlist is one `git add -A` away from publishing
+# a checkpoint by accident.
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.tflite
+*.gguf
+models/
+!models/.gitkeep
+
+*.mp4
+*.jsonl

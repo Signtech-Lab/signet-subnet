@@ -1,0 +1,56 @@
+# Versions the validator host is pinned to, applied by `pip install -c`.
+#
+# This file exists because of a specific failure: chrF and BLEU come out of
+# sacrebleu end to end, so a sacrebleu release that changes tokenisation moves
+# every score in the round. Two validators on different minor versions then
+# disagree, and nothing in the round record explains why. The same is true of a
+# ruff release that adds a rule, which turns CI red on code nobody touched.
+#
+# What this pins, and what it does not:
+#
+# * Pinned — everything downstream of a score or a CI verdict: the metric
+#   stack, the BLEURT stack, and the two tools whose output CI reports as
+#   pass/fail. These are the versions this repository's numbers were produced
+#   with, and the ones `signet.scoring.environment` records into every round.
+# * Not pinned — the bittensor dependency tree. It reaches the chain, not the
+#   scores, and pinning a tree that large here would freeze transitive
+#   dependencies this repository has no basis for choosing.
+#
+# So this is a constraint on what determines numbers, not a full transitive
+# lock, and it is written that way rather than named for a guarantee it does
+# not provide.
+#
+# Separate from `docker/runtime/requirements.txt`. That file pins the runtime a
+# *submission* executes in, which is a network-wide contract pinned by image
+# digest in `constants.RUNTIME_PROFILES`; this one pins the host that *scores*
+# the output. They move independently and are allowed to differ.
+
+# -- metrics: these decide chrF and BLEU exactly -----------------------------
+sacrebleu==2.6.0
+portalocker==4.3.0
+regex==2026.8.31
+tabulate==0.10.0
+colorama==0.4.6
+lxml==6.1.2
+numpy==2.5.2
+
+# -- BLEURT: a neural metric, so bounded rather than exact ------------------
+# Reproducible to METRIC_DECIMALS on identical hardware; see docs/scoring.md
+# for what is and is not guaranteed across devices.
+torch==2.13.0
+transformers==4.49.0
+tokenizers==0.21.4
+safetensors==0.8.0
+bleurt-pytorch==0.0.1
+sentencepiece==0.2.2
+protobuf==7.36.1
+
+# -- pose: the validator's reference keypoint extraction --------------------
+mediapipe==1.0.1
+opencv-python-headless==5.0.0.93
+
+# -- tooling: CI reports these as pass/fail, so they are part of the result --
+ruff==0.16.5
+pytest==9.1.1
+pytest-cov==7.1.0
+coverage==7.16.0

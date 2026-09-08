@@ -1,0 +1,11 @@
+# Pinned exactly. A floating dependency is a determinism risk: a patch release
+# that changes a default tokenisation or a sampling path turns two runs of the
+# same weights into an R06 rejection.
+torch==2.4.1
+transformers==4.44.2
+sentencepiece==0.2.0
+protobuf==5.28.3
+mediapipe==1.0.0
+opencv-python-headless==4.10.0.84
+numpy==1.26.4
+onnx==1.16.2  # exact ONNX parameter counts; without it the count is a size estimate

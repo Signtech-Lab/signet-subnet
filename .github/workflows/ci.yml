@@ -1,0 +1,78 @@
+# Every claim this repository makes about reproducibility is checked here.
+#
+# Actions are pinned by commit SHA, not by tag: a tag can be moved, and a CI
+# that trusts a moving tag cannot vouch for what it ran.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,scoring]" -c constraints.txt
+
+      - name: Lint
+        run: ruff check .
+
+      # The suite covers the mechanism: gates, grounding, emissions, the
+      # layering that keeps the miner path free of torch, and the commitment
+      # path a broken to_dict once took down while every test stayed green.
+      - name: Tests
+        run: pytest tests -q
+
+      # Documentation is not decoration here: a threshold quoted in prose that
+      # no longer matches constants.py is a miner reading the wrong rules.
+      - name: Docs match the constants
+        run: pytest tests/unit/test_docs_consistency.py -q
+
+  runtime-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The runtime every submission executes in has to build from this tree,
+      # or a network upgrade discovers it at the worst moment.
+      - name: Build the network runtime
+        run: docker build -f docker/runtime/Dockerfile -t signet-runtime:ci .
+
+      - name: The runner loads inside it, offline
+        run: |
+          docker run --rm --network none --entrypoint python3 signet-runtime:ci \
+            -c "import sys; sys.path.insert(0, '/app'); \
+                import torch, transformers, mediapipe; \
+                from signet.pose.layout import N_LANDMARKS; \
+                assert N_LANDMARKS == 543; print('runtime ok', torch.__version__)"
+
+  # Every digest in RUNTIME_PROFILES must be pullable by a validator who has no
+  # credentials, because that is the only kind of validator there is. A private
+  # or mistyped image is not a slow failure: it is every round abstaining, and
+  # the constant looks perfectly well-formed while it happens.
+  runtime-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Each pinned runtime resolves anonymously
+        run: python3 scripts/check_runtime_digests.py

@@ -1,0 +1,83 @@
+# Publish a network runtime image.
+#
+# The runtime is the environment every submission executes in, so the bytes are
+# consensus-critical: two validators running different images are scoring
+# different things. That makes "who built it" part of the security story, and
+# "someone's laptop" a bad answer — a hand-built push carries whatever was in
+# that working tree, and nothing records what that was.
+#
+# So the image is built here, from a tagged commit, and the digest the registry
+# returns is the one pinned in `constants.RUNTIME_PROFILES`. Publishing a
+# runtime is a network upgrade: it changes what every submission runs in, and
+# it is deliberately a deliberate act.
+#
+#   1. Run this workflow, naming the profile.
+#   2. Copy the digest it prints into RUNTIME_PROFILES under that profile name.
+#   3. Confirm the package is public — a private image is unpullable by every
+#      validator, which the `runtime-digest` CI job checks and fails on.
+#   4. Open the PR. CI rebuilds, re-checks, and the change lands with the
+#      digest and the Dockerfile reviewed together.
+name: Publish runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Runtime profile name, e.g. torch2.4-transformers4.44"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # GITHUB_TOKEN, scoped to this run. No long-lived registry credential
+      # exists to leak, and nothing is written to a developer's docker config.
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" \
+            | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build
+        run: |
+          docker build -f docker/runtime/Dockerfile \
+            -t "ghcr.io/${{ github.repository_owner }}/signet-runtime:${{ inputs.profile }}" .
+
+      # Proven before it is published, not after: an image that cannot import
+      # its own runner offline is useless to every submission that names it.
+      - name: It runs offline
+        run: |
+          docker run --rm --network none --entrypoint python3 \
+            "ghcr.io/${{ github.repository_owner }}/signet-runtime:${{ inputs.profile }}" \
+            -c "import sys; sys.path.insert(0, '/app'); \
+                import torch, transformers, mediapipe, onnx; \
+                from signet.pose.layout import N_LANDMARKS; \
+                assert N_LANDMARKS == 543; \
+                import os; assert os.access(os.environ['SIGNET_HOLISTIC_MODEL'], os.R_OK); \
+                print('runtime ok', torch.__version__, transformers.__version__)"
+
+      - name: Push and report the digest to pin
+        run: |
+          image="ghcr.io/${{ github.repository_owner }}/signet-runtime:${{ inputs.profile }}"
+          docker push "$image"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
+          {
+            echo "### Runtime published"
+            echo
+            echo "Pin this in \`signet/common/constants.py\`:"
+            echo
+            echo '```python'
+            echo "    \"${{ inputs.profile }}\": ("
+            echo "        \"${digest%@*}\""
+            echo "        \"@${digest#*@}\""
+            echo "    ),"
+            echo '```'
+            echo
+            echo "Then confirm the package is **public**, or every validator fails to pull it."
+          } >> "$GITHUB_STEP_SUMMARY"

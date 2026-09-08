@@ -1,0 +1,126 @@
+"""Publish a submission to the Signet store and print its manifest.
+
+A miner runs this once per submission. It uploads every file the model needs
+under ``<prefix>/<revision>/`` in the subnet's bucket, then prints the manifest
+to commit — with each file's SHA-256 already filled in, since those hashes are
+what the chain pins and what the validator verifies before it runs anything.
+
+Credentials come from the environment and are never written anywhere:
+
+    export SIGNET_R2_ACCESS_KEY_ID=...      # issued by the subnet owner
+    export SIGNET_R2_SECRET_ACCESS_KEY=...  # lowercase hex, as R2 gives it
+    export SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+
+    python scripts/upload_submission.py --model-dir ./my-model \\
+        --prefix 5FyourHotkey/asl --revision v1 \\
+        --total-parameters 610000000 --architecture-family pose-encoder+mt5 \\
+        --base-model google/mt5-base
+
+A revision is written once. Re-publishing under a revision already committed
+changes bytes the chain has pinned, and every validator will reject the
+submission on the hash gate rather than score it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from signet.common import constants as C  # noqa: E402
+from signet.miner.submit import SubmissionPlan, build_manifest, preflight  # noqa: E402
+
+
+def client():
+    try:
+        import boto3
+    except ImportError:  # pragma: no cover - miner-side convenience
+        raise SystemExit("boto3 is needed to upload: pip install 'signet-subnet[r2]'") from None
+
+    missing = [k for k in ("SIGNET_R2_ACCESS_KEY_ID", "SIGNET_R2_SECRET_ACCESS_KEY",
+                           "SIGNET_R2_ENDPOINT") if not os.environ.get(k)]
+    if missing:
+        raise SystemExit(f"set {', '.join(missing)} first; see this file's docstring")
+
+    return boto3.client(
+        "s3",
+        endpoint_url=os.environ["SIGNET_R2_ENDPOINT"],
+        aws_access_key_id=os.environ["SIGNET_R2_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["SIGNET_R2_SECRET_ACCESS_KEY"],
+        region_name="auto",
+    )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model-dir", type=Path, required=True)
+    ap.add_argument("--prefix", required=True, help="your key prefix, e.g. <hotkey>/asl")
+    ap.add_argument("--revision", required=True, help="one immutable submission, e.g. v1")
+    ap.add_argument("--hotkey", required=True,
+                    help="the hotkey that will commit this; the validator drops a "
+                         "submission whose manifest names a different one")
+    ap.add_argument("--entry", default=C.MODEL_ENTRY_DEFAULT)
+    ap.add_argument("--runtime", default=C.DEFAULT_RUNTIME)
+    ap.add_argument("--total-parameters", type=int, required=True)
+    ap.add_argument("--trainable-parameters", type=int, default=0)
+    ap.add_argument("--architecture-family", required=True)
+    ap.add_argument("--base-model", required=True, help="what the model started from")
+    ap.add_argument("--precision", default="bf16")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--bucket", default=C.SUBMISSION_BUCKET)
+    ap.add_argument("--dry-run", action="store_true", help="hash and print, upload nothing")
+    args = ap.parse_args()
+
+    files = sorted(
+        str(p.relative_to(args.model_dir))
+        for p in args.model_dir.rglob("*") if p.is_file()
+    )
+    if not files:
+        raise SystemExit(f"no files under {args.model_dir}")
+
+    # Built through the same library call the tests exercise. An inline copy
+    # here is how the two drift: this script was correct while `build_manifest`
+    # defaulted to a provider the schema rejects, and nothing caught it because
+    # nothing called it.
+    manifest = build_manifest(
+        SubmissionPlan(
+            hotkey=args.hotkey,
+            repo=args.prefix,
+            revision=args.revision,
+            model_dir=args.model_dir,
+            files=files,
+            total_parameters=args.total_parameters,
+            trainable_parameters=args.trainable_parameters,
+            architecture_family=args.architecture_family,
+            base_model_provenance=args.base_model,
+            entry=args.entry,
+            runtime=args.runtime,
+            precision=args.precision,
+            declared_seed=args.seed,
+        )
+    )
+
+    # Every check a validator runs at admission, before a byte is uploaded.
+    if problems := preflight(manifest):
+        for problem in problems:
+            print(f"  {problem}", file=sys.stderr)
+        raise SystemExit("manifest would be rejected; nothing uploaded")
+
+    if not args.dry_run:
+        s3 = client()
+        for name in files:
+            key = f"{args.prefix}/{args.revision}/{name}"
+            s3.upload_file(str(args.model_dir / name), args.bucket, key)
+            print(f"  uploaded {key}", flush=True)
+
+    print(f"\nreadable at {manifest.model.base_url}/")
+    print(json.dumps(manifest.to_dict(), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

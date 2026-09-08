@@ -1,0 +1,46 @@
+# What the Docker daemon is allowed to see when building the runtime.
+#
+# This is an allowlist — everything is excluded, then the two things the build
+# actually needs are added back. A denylist would be one forgotten entry away
+# from the failure this exists to prevent, and the entry it would forget is
+# always the new one.
+#
+# The failure: the build context is the repository root, which holds `state/`.
+# That is the private held-out corpus — the clips and `translations.tsv`, the
+# certified references the whole mechanism depends on staying secret. Anything
+# in the context can be COPYed, and the resulting image is published to a public
+# registry. One careless `COPY . /app` in a future edit would put the corpus in
+# a layer anyone can pull and `docker save` open.
+#
+# It is also tens of gigabytes. Every build, local and CI, was shipping all of
+# it to the daemon before this file existed.
+#
+# If you add a build dependency, add it here explicitly. The build failing
+# because a file is missing is the correct outcome; it is recoverable in a way
+# that publishing the corpus is not.
+
+# Exclude everything.
+*
+
+# The subnet package, so a submission can import the pose contract and the
+# shared reference extractor rather than vendoring its own copy.
+!signet/
+
+# The runtime's pinned dependency set.
+!docker/
+!docker/runtime/requirements.txt
+
+# Never, under any circumstances, regardless of the rules above.
+state/
+models/
+mine/
+.venv/
+.git/
+**/__pycache__/
+**/*.pyc
+**/*.mp4
+**/*.jsonl
+**/*.safetensors
+**/*.pt
+**/*.pth
+**/*.ckpt

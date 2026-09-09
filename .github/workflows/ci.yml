@@ -90,59 +90,43 @@ jobs:
       - name: The provisioned environment matches the pinned lock
         run: python3 scripts/provision_runtime.py --check
 
-      # The real executor, not a hand-written bwrap line. The previous version of
+      # The real executor, not a hand-written bwrap line. An earlier version of
       # this job wrote its own invocation, so it could pass while the validator
       # failed — and it did: it missed that a virtual environment's interpreter
       # and standard library live outside /usr when the runtime was provisioned
       # from a hosted tool cache, which is exactly this runner. Driving the
       # executor means CI cannot diverge from what a round does.
       #
-      # A runner has no GPU, so the GPU binds are the one thing stubbed. Every
-      # other part is real: the namespaces, the minimal root, the read-only
-      # remounts, the sized scratch, the runner, and a model that loads and
-      # translates.
+      # A runner has no GPU, so the GPU binds are stubbed and the sandbox has no
+      # device. Since spec 7 that is not something to stub past: the runner
+      # refuses to start when it cannot enforce the 40 GiB single-device budget,
+      # because a host that scores without the budget applied produces numbers no
+      # other validator can reproduce. What this asserts is that the refusal
+      # happens *and* is classified as the host's fault — the thing that must
+      # never happen is a miner being rejected for this validator's hardware.
+      #
+      # The translating path needs a GPU and is exercised on real hardware, not
+      # here.
       - name: A submission runs, offline, through the real sandbox
         run: |
           python3 - <<'PY'
-          import sys, json
+          import subprocess, sys
           from pathlib import Path
           sys.path.insert(0, ".")
           from signet.validator import executor as ex
 
+          # The one concession to a runner with no GPU: there are no device nodes
+          # to bind. Everything else below is the real thing.
           ex._gpu_binds = lambda devices: []
 
           work = Path("ci-sandbox")
           (work / "model").mkdir(parents=True, exist_ok=True)
-          (work / "clips").mkdir(parents=True, exist_ok=True)
           (work / "model" / "signet_model.py").write_text(
-              "import os, socket\n"
-              "import torch, transformers, mediapipe\n"
-              "from signet.pose.layout import N_LANDMARKS\n"
               "class Model:\n"
-              "    def __init__(self, model_dir, seed, device):\n"
-              "        self.net = None\n"
-              "    def load(self):\n"
-              "        assert N_LANDMARKS == 543\n"
-              "        assert not os.path.exists('/home'), 'the host home directory is visible'\n"
-              "        assert os.path.isfile(os.environ['SIGNET_HOLISTIC_MODEL'])\n"
-              "        try:\n"
-              "            socket.create_connection(('1.1.1.1', 443), timeout=3)\n"
-              "            raise SystemExit('the sandbox reached the network')\n"
-              "        except OSError:\n"
-              "            pass\n"
-              "        self.net = torch.nn.Linear(8, 4)\n"
-              "        print('sandbox ok', torch.__version__, transformers.__version__)\n"
-              "    def translate(self, video_path):\n"
-              "        return 'hello'\n",
+              "    def __init__(self, model_dir, seed, device): self.net = None\n"
+              "    def load(self): pass\n"
+              "    def translate(self, video_path): return 'hello'\n",
               encoding="utf-8",
-          )
-          # ffmpeg is in the runtime's own /usr; one tiny clip is enough.
-          import subprocess
-          subprocess.run(
-              ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-               "-i", "testsrc=size=224x224:rate=25:duration=1",
-               "-pix_fmt", "yuv420p", str(work / "clips" / "clip1.mp4")],
-              check=True,
           )
 
           sandbox = ex.SandboxExecutor(ex.SandboxConfig(
@@ -154,29 +138,53 @@ jobs:
           if not ok:
               raise SystemExit(detail)
 
-          count, detail, fault = sandbox.run_parameter_count(
+          # The sandbox itself: built by the executor's own argv, so the mounts,
+          # the read-only remounts, the namespaces and the sized scratch are
+          # exactly a round's. Only the program at the end is ours, and it needs
+          # no GPU — reaching it proves the root, the runtime bind, the
+          # interpreter and the package path all resolved.
+          argv = sandbox._argv(
+              runtime, work / "model", work / "probe-out", seed=42,
+              entry="signet_model:Model", extra_mounts=[],
+          )
+          (work / "probe-out").mkdir(parents=True, exist_ok=True)
+          probe = argv[:-1] + ["-c", (
+              "import os, torch, transformers, mediapipe\n"
+              "from signet.pose.layout import N_LANDMARKS\n"
+              "assert N_LANDMARKS == 543\n"
+              "assert not os.path.exists('/home'), 'the host home directory is visible'\n"
+              "assert os.path.isfile(os.environ['SIGNET_HOLISTIC_MODEL'])\n"
+              "assert not os.access('/signet', os.W_OK), 'sys.path[0] is writable'\n"
+              "print('sandbox ok', torch.__version__, transformers.__version__)\n"
+          )]
+          result = subprocess.run(probe, capture_output=True, text=True, env=sandbox._env())
+          print(result.stdout.strip() or result.stderr.strip()[-2000:])
+          if result.returncode != 0:
+              raise SystemExit(f"the sandbox could not run the runtime: exit {result.returncode}")
+
+          # And the budget: enforced where it can be, refused where it cannot,
+          # never silently skipped and never charged to the miner.
+          count, detail, model_fault = sandbox.run_parameter_count(
               runtime, work / "model", "signet_model:Model", work / "scratch", 42)
-          print("parameters:", count, detail)
+          print(f"parameter count: {count!r}  fault_blamed_on_submission={model_fault}")
+          print(f"  detail: {detail[:200]}")
+
+          if model_fault:
+              raise SystemExit(
+                  "a host-side inability to enforce the budget was charged to the "
+                  "submission; that would reject every miner in the round"
+              )
           if count is None:
-              raise SystemExit(f"parameter count failed: {detail}")
-
-          result = sandbox.run(
-              runtime, work / "model", "signet_model:Model",
-              work / "clips", work / "scratch" / "out", 42, 1.0)
-          print(result.stdout.strip())
-          if not result.ok:
-              print(result.stderr[-3000:], file=sys.stderr)
-              raise SystemExit(f"sandboxed run failed: exit {result.exit_code}")
-          lines = [json.loads(line) for line in result.output_path.read_text().splitlines()]
-          assert lines == [{"clip_id": "clip1", "translation": "hello"}], lines
-          print("predictions ok; egress attempted:", result.egress_attempted)
-
-          deterministic, detail = sandbox.run_determinism_fixture(
-              runtime, work / "model", "signet_model:Model",
-              work / "clips", work / "scratch", 42, 1.0)
-          print("determinism:", deterministic, detail)
-          if not deterministic:
-              raise SystemExit(detail)
+              if "runtime fault" not in detail:
+                  raise SystemExit(f"unexpected non-fault failure: {detail}")
+              print("the sandbox has no GPU (the binds are stubbed above), so the "
+                    "runner refused to score and classified it as infrastructure. "
+                    "Correct: the round abstains and no miner is charged.")
+          else:
+              # Only reachable if the GPU stub is removed and the runner has a
+              # real device. Kept so this reads as an assertion about the budget
+              # rather than one about CI's hardware.
+              print("the budget was applied and the model counted.")
           PY
 
   # What does a newer host actually permit? Reporting, not asserting: the

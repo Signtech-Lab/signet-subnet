@@ -82,13 +82,13 @@ jobs:
       - name: Provision the runtime from its lock, then verify what installed
         run: |
           python3 -m pip install --upgrade pip
-          python3 scripts/provision_runtime.py
+          signet validator provision
 
       # Verifying separately from provisioning is the point: --check asks the
       # installed interpreter what it has rather than trusting the install that
       # just ran, which is the drift a pulled image digest could never detect.
       - name: The provisioned environment matches the pinned lock
-        run: python3 scripts/provision_runtime.py --check
+        run: signet validator provision --check
 
       # The real executor, not a hand-written bwrap line. An earlier version of
       # this job wrote its own invocation, so it could pass while the validator

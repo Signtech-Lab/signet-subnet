@@ -17,10 +17,31 @@ from pathlib import Path
 from signet.common import constants as C
 
 ROOT = Path(__file__).resolve().parents[2]
-# rglob, not glob: the operator runbooks in docs/operations/ quote the same
-# thresholds, and a runbook that has drifted is read by the person holding
-# the pager at the worst moment.
-DOCS = sorted((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]
+
+#: CHANGELOG.md is excluded on purpose and is the only exclusion: it records what
+#: each release changed, so it names mechanisms that are gone by design. Every
+#: other markdown file in the tree describes the subnet as it is now.
+HISTORY = {"CHANGELOG.md"}
+
+#: Everything, not just `docs/`. Scoped to `docs/` and the README, these checks
+#: missed `runtime/README.md`, `THIRD_PARTY_NOTICES.md` and the reference model's
+#: own README, which quote the same thresholds and describe the same mechanisms.
+DOCS = sorted(
+    path for path in ROOT.rglob("*.md")
+    if path.name not in HISTORY
+    and not any(part in {".venv", "node_modules", "state", ".git"} for part in path.parts)
+)
+
+#: Module and script docstrings are documentation too, and are read by whoever is
+#: about to run the thing. `scripts/rehearse_round.py` described itself as pulling
+#: a container image for three specs after the container was removed, because
+#: nothing checked prose outside `*.md`.
+CODE_DOCSTRINGS = sorted(
+    path for path in [*(ROOT / "scripts").rglob("*.py"),
+                      *(ROOT / "signet").rglob("*.py"),
+                      *(ROOT / "neurons").rglob("*.py")]
+    if "__pycache__" not in path.parts
+)
 
 
 def corpus() -> str:
@@ -406,3 +427,59 @@ def test_every_cli_command_the_docs_mention_exists():
                                     path.read_text(encoding="utf-8")))
     unknown = sorted(mentioned - known)
     assert not unknown, f"docs name commands the CLI does not offer: {unknown}"
+
+
+# ---------------------------------------------------------------------------
+# Prose inside the code
+# ---------------------------------------------------------------------------
+
+def test_no_module_describes_a_mechanism_the_subnet_removed():
+    """A docstring is what the person about to run the thing reads.
+
+    `scripts/rehearse_round.py` described itself as pulling a container image for
+    three specs after the container was removed, and no check saw it, because
+    every documentation check scanned `*.md` only.
+
+    Explaining the history is allowed and wanted: `runtime_env.py` and
+    `executor.py` both say what spec 5 did and why it changed, and a reader is
+    better off for it. What is not allowed is present tense: prose that tells
+    someone the code does something it no longer does.
+    """
+    removed = re.compile(
+        r"(pull the (?:runtime )?image|pulls the image|docker (?:run|pull|build)"
+        r"|the validator pulls it)",
+        re.IGNORECASE,
+    )
+    past = re.compile(
+        r"\b(through spec \d|spec \d\b|earlier|used to|was a|drops?|dropped|removed|no longer|"
+        r"replaced|instead of)\b",
+        re.IGNORECASE,
+    )
+    offenders = []
+    for path in CODE_DOCSTRINGS:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
+            if not removed.search(line):
+                continue
+            # Read the sentence, not the line: prose wraps, so the tense marker
+            # that makes a mention historical is often on a neighbouring line.
+            window = " ".join(lines[max(0, number - 3):number + 2])
+            if not past.search(window):
+                offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+    assert not offenders, f"code prose still describes the container era: {offenders}"
+
+
+def test_no_module_docstring_points_at_a_path_that_is_gone():
+    """Docstrings cite files by path, and those paths rot silently: nothing
+    imports a string."""
+    referenced = re.compile(r"`((?:scripts|signet|neurons|runtime|docs|tests)/[\w./-]+?)`")
+    offenders = []
+    for path in CODE_DOCSTRINGS:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for target in referenced.findall(line):
+                clean = target.rstrip(".")
+                if "*" in clean or clean.endswith("/"):
+                    continue
+                if not (ROOT / clean).exists():
+                    offenders.append(f"{path.relative_to(ROOT)}:{number}: {clean}")
+    assert not offenders, f"code prose cites paths that do not exist: {offenders}"

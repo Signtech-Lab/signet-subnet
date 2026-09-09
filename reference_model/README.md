@@ -35,11 +35,11 @@ prints:
 ```bash
 export SIGNET_R2_ACCESS_KEY_ID=... SIGNET_R2_SECRET_ACCESS_KEY=... \
        SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
-python scripts/upload_submission.py --model-dir ./my-model \
+signet miner upload --model-dir ./my-model \
     --prefix <your-hotkey>/asl --revision v1 \
     --total-parameters <n> --architecture-family <family> --base-model <base>
 
-python neurons/miner.py --manifest manifest.json \
+signet miner commit --manifest manifest.json \
     --manifest-uri https://models.signtech.ai/<your-hotkey>/asl/v1/manifest.json --dry-run
 ```
 

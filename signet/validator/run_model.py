@@ -48,7 +48,12 @@ from pathlib import Path
 try:  # pragma: no cover - the runtime always has these
     import numpy  # noqa: F401
     import torch  # noqa: F401
-except ImportError:  # a count on a host without torch still works
+except ImportError:
+    # Deliberately not fatal *here*. An uncaught ImportError at module scope
+    # leaves the sandbox with a bare traceback and no RUNTIME_FAULT marker, so
+    # the validator would read a broken runtime as a failed submission and
+    # reject the miner for it. Every path that needs these raises the marked
+    # fault instead: cap_vram, seed_everything and torch_parameters.
     pass
 try:  # pragma: no cover - optional in some runtimes
     import onnx  # noqa: F401
@@ -143,21 +148,31 @@ def seed_everything(seed: int) -> None:
             "randomised and the determinism fixture is measuring the sandbox "
             "rather than the model"
         )
+    # Both are pinned by the runtime lock, so a missing one is a broken runtime,
+    # not an optional extra. Skipping the seeding quietly would leave the model
+    # unseeded and fail the R06 determinism fixture, and that rejection would
+    # land on the miner for the validator's own missing dependency.
     try:
         import numpy as np
+    except ImportError as exc:
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: numpy is not importable in the runtime, so its RNG "
+            "cannot be seeded and the determinism fixture would measure the "
+            "runtime rather than the model"
+        ) from exc
+    np.random.seed(seed)
 
-        np.random.seed(seed)
-    except ImportError:
-        pass
     try:
         import torch
-
-        torch.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
-        torch.use_deterministic_algorithms(True, warn_only=True)
-        torch.backends.cudnn.benchmark = False
-    except ImportError:
-        pass
+    except ImportError as exc:
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: torch is not importable in the runtime, so its RNG "
+            "cannot be seeded"
+        ) from exc
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.benchmark = False
 
 
 def load_model(model_dir: Path, entry: str, seed: int, device: str):
@@ -293,8 +308,15 @@ def _model_file_kind(path: Path) -> str | None:
     try:
         with open(path, "rb") as fh:
             head = fh.read(12)
-    except OSError:
-        return None
+    except OSError as exc:
+        # Every file here was staged from an artifact whose digest the validator
+        # already verified, so an unreadable one is the host's fault. Returning
+        # None would drop it from the count, and the shortfall would surface as
+        # the miner having misdeclared its parameters (R05).
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: {path} is in the staged model but could not be "
+            f"read, so it cannot be counted: {type(exc).__name__}: {exc}"
+        ) from exc
     if head[4:8] == b"TFL3":
         return "tflite"
     if zipfile.is_zipfile(path):

@@ -7,12 +7,17 @@ where the emissions nobody earned go.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from signet.common.chain import (
     MetagraphView,
     NeuronView,
     SubmissionRecord,
+    fetch_commitments,
     resolve_weight_vector,
 )
 from signet.common.commitments import Commitment
@@ -213,3 +218,154 @@ class TestCommitmentPath:
         for bad in ("../escape.bin", "/etc/passwd"):
             with pytest.raises(SchemaError):
                 self._manifest(files_sha256={"signet_model.py": "ef" * 32, bad: "cd" * 32})
+
+
+class FakeGraph:
+    """The shape `subtensor.subnets.metagraph()` returns in the v11 SDK: neurons
+    with uid/hotkey, and every commitment inline, keyed by uid."""
+
+    def __init__(self, neurons: dict[int, str], commitments: dict[int, str]):
+        self.block = 100
+        self.owner_hotkey = "owner"
+        self.neurons = [
+            SimpleNamespace(uid=uid, hotkey=hk, total_stake=1.0, validator_permit=False)
+            for uid, hk in neurons.items()
+        ]
+        self.commitments = {
+            uid: SimpleNamespace(data=data, block=90) for uid, data in commitments.items()
+        }
+
+
+class FakeSubtensor:
+    def __init__(self, graph: FakeGraph):
+        self.subnets = SimpleNamespace(metagraph=lambda netuid: graph)
+
+
+class TestRawCommitments:
+    """`fetch_commitments` is what the grant service reads. It must not filter,
+    because a grant request occupies the same commitment slot as a manifest under
+    a different magic string."""
+
+    def graph(self) -> FakeGraph:
+        return FakeGraph(
+            neurons={0: "owner", 1: "alice", 2: "bob", 3: "carol"},
+            commitments={
+                1: "signet-grant/1|" + "A" * 43,
+                2: "signet/2|deadbeef|https://example.invalid/m.json",
+                3: "somebody-elses-subnet/7|whatever",
+            },
+        )
+
+    def test_a_grant_request_is_returned_not_filtered_out(self):
+        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
+        assert payloads["alice"].startswith("signet-grant/1|")
+
+    def test_manifests_and_foreign_payloads_come_back_for_the_caller_to_reject(self):
+        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
+        assert set(payloads) == {"alice", "bob", "carol"}
+
+    def test_a_hotkey_with_no_commitment_is_absent_not_empty(self):
+        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
+        assert "owner" not in payloads
+
+    def test_the_registered_set_is_every_neuron_not_only_the_committers(self):
+        """It comes from the same read as the payloads on purpose: a second call
+        could see a hotkey that deregistered in between and mint for a slot
+        nobody is accountable for."""
+        _, registered = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
+        assert registered == {"owner", "alice", "bob", "carol"}
+
+    def test_a_commitment_from_a_uid_with_no_neuron_is_dropped(self):
+        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x", 9: "orphan"})
+        payloads, _ = fetch_commitments(FakeSubtensor(graph), netuid=1)
+        assert payloads == {"alice": "x"}
+
+
+class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
+    """Two defects of the same shape got as far as a release: the grant service
+    and the grant request script were both written against the v8 SDK
+    (`bt.subtensor(...)`, `subtensor.metagraph(...)`, `subtensor.get_commitment(...)`,
+    `subtensor.commit(...)`), none of which exists on the v11 `Subtensor` the
+    subnet pins. Neither could ever have run, and the unit tests did not notice
+    because both were covered only through in-memory doubles.
+
+    A double proves the policy is right. It cannot prove the SDK call is real.
+    These two checks close that gap from both sides: the names have to exist on
+    the installed SDK, and no second module is allowed to invent its own.
+    """
+
+    #: Every attribute path `signet.common.chain` reaches for. Written out rather
+    #: than discovered so that dropping a call from the module fails this list
+    #: too, instead of quietly shrinking what is checked.
+    USED = [
+        ("bittensor", "Subtensor"),
+        ("bittensor", "Wallet"),
+        ("bittensor", "SetWeights"),
+    ]
+
+    def test_every_sdk_name_the_module_uses_exists_on_the_installed_sdk(self):
+        bt = pytest.importorskip("bittensor")
+        missing = [f"{mod}.{name}" for mod, name in self.USED if not hasattr(bt, name)]
+        assert not missing, f"signet.common.chain calls {missing}, absent from this SDK"
+
+    def test_the_subtensor_methods_the_module_calls_exist(self):
+        bt = pytest.importorskip("bittensor")
+        for name in ("submit_call", "execute"):
+            assert hasattr(bt.Subtensor, name), (
+                f"signet.common.chain calls Subtensor.{name}(), absent from this SDK"
+            )
+
+    def test_the_subnets_namespace_and_its_metagraph_read_exist(self):
+        """`subtensor.subnets` is bound per instance, so it is checked through
+        the namespace registry rather than on the class."""
+        namespaces = pytest.importorskip("bittensor.namespaces")
+        assert "subnets" in namespaces.NAMESPACES
+        assert hasattr(namespaces.NAMESPACES["subnets"], "metagraph")
+
+    def test_the_metagraph_carries_the_fields_the_module_reads_off_it(self):
+        """Both readers take the whole round from one call, which only works
+        while the commitments really do come back inline with the neurons. If a
+        later SDK moves them behind a per-uid read, this says so here instead of
+        as an empty round on a live validator."""
+        namespaces = pytest.importorskip("bittensor.namespaces")
+        for field in ("block", "owner_hotkey", "neurons", "commitments"):
+            assert field in namespaces.Metagraph.__annotations__, (
+                f"fetch_metagraph reads metagraph.{field}, absent from this SDK"
+            )
+        for field in ("uid", "hotkey", "total_stake", "validator_permit"):
+            assert field in namespaces.Neuron.__annotations__
+        for field in ("data", "block"):
+            assert field in namespaces.NeuronCommitment.__annotations__, (
+                f"the commitment readers use record.{field}, absent from this SDK"
+            )
+
+    def test_the_commitments_call_the_module_composes_exists(self):
+        """There is no `set_commitment` intent, so the call is composed by hand
+        from the generated metadata. That is exactly the kind of thing that goes
+        stale silently across an SDK bump."""
+        calls = pytest.importorskip("bittensor._generated").calls
+        assert hasattr(calls, "Commitments")
+        assert hasattr(calls.Commitments, "set_commitment")
+
+    def test_nothing_outside_this_module_talks_to_the_sdk(self):
+        """One module knows the SDK's shape. A second copy of that knowledge is a
+        second thing to get wrong, and it gets wrong quietly, because the code
+        that has it is the code no unit test can run."""
+        root = Path(__file__).resolve().parents[2]
+        allowed = {root / "signet" / "common" / "chain.py"}
+        offenders = []
+        for path in sorted(
+            [*(root / "signet").rglob("*.py"),
+             *(root / "neurons").rglob("*.py"),
+             *(root / "scripts").rglob("*.py")]
+        ):
+            if path in allowed:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if re.search(r"^\s*(import bittensor|from bittensor)", code):
+                    offenders.append(f"{path.relative_to(root)}:{number}")
+        assert not offenders, (
+            "these import the SDK directly instead of going through "
+            f"signet.common.chain: {offenders}"
+        )

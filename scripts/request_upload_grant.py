@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from signet.common.chain import connect, load_wallet, write_raw_commitment  # noqa: E402
 from signet.grants.protocol import GrantRequest, new_keypair  # noqa: E402
 
 DEFAULT_KEY_PATH = Path.home() / ".signet" / "grant-key.json"
@@ -69,11 +70,14 @@ def main() -> int:
     if args.print_only:
         return 0
 
-    import bittensor as bt
-
-    wallet = bt.wallet(name=args.wallet_name, hotkey=args.wallet_hotkey)
-    subtensor = bt.subtensor(network=args.network)
-    subtensor.commit(wallet, args.netuid, payload)
+    # Through signet.common.chain, the same call the manifest commitment uses:
+    # one slot per hotkey, one implementation of the write.
+    wallet = load_wallet(args.wallet_name, args.wallet_hotkey)
+    subtensor = connect(args.network)
+    ok, message = write_raw_commitment(subtensor, wallet, args.netuid, payload)
+    if not ok:
+        print(f"commitment failed: {message}", file=sys.stderr)
+        return 1
     print(f"committed for {wallet.hotkey.ss58_address} on netuid {args.netuid}")
     print("collect the grant with: python scripts/fetch_upload_grant.py")
     return 0

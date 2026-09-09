@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from signet.common.chain import ChainUnavailable, connect, fetch_commitments  # noqa: E402
 from signet.common.logging import setup_logging  # noqa: E402
 from signet.grants.cloudflare import CloudflareMinter  # noqa: E402
 from signet.grants.service import GrantService  # noqa: E402
@@ -41,27 +42,33 @@ log = logging.getLogger("signet.grants")
 
 
 class SubtensorChain:
-    """The chain, read through bittensor."""
+    """The chain, read through the same layer the validator and miner use.
+
+    ``signet.common.chain`` is the only place that knows the SDK's shape, so this
+    service cannot drift onto a different API from the neurons that must agree
+    with it.
+    """
 
     def __init__(self, netuid: int, network: str):
-        import bittensor as bt
-
         self.netuid = netuid
-        self.subtensor = bt.subtensor(network=network)
+        self.subtensor = connect(network)
         self._registered: set[str] = set()
 
     def commitments(self) -> dict[str, str]:
-        metagraph = self.subtensor.metagraph(self.netuid)
-        self._registered = set(metagraph.hotkeys)
-        found = {}
-        for uid, hotkey in enumerate(metagraph.hotkeys):
-            try:
-                payload = self.subtensor.get_commitment(self.netuid, uid)
-            except Exception:  # a hotkey with no commitment is the common case
-                continue
-            if payload:
-                found[hotkey] = payload
-        return found
+        """Raw payloads for every hotkey. A read failure is raised, not skipped.
+
+        Returning an empty mapping when the chain is unreachable would read to
+        the caller as "nobody asked for a grant", and every waiting miner would
+        be told nothing was pending while the service logged a clean pass.
+        """
+        try:
+            payloads, registered = fetch_commitments(self.subtensor, self.netuid)
+        except Exception as exc:
+            raise ChainUnavailable(
+                f"could not read netuid {self.netuid}: {type(exc).__name__}: {exc}"
+            ) from exc
+        self._registered = registered
+        return payloads
 
     def is_registered(self, hotkey: str) -> bool:
         return hotkey in self._registered
@@ -85,10 +92,22 @@ class R2Mailbox:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=payload)
 
     def get(self, key: str) -> bytes | None:
+        """The stored bytes, or None only when there is genuinely nothing there.
+
+        The service reads this to decide whether a live grant already covers a
+        request. Answering None to a credential or connectivity error would make
+        every pass mint again, publishing a fresh credential per pass and
+        invalidating the one the miner is uploading with.
+        """
+        from botocore.exceptions import ClientError
+
         try:
             return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
-        except Exception:
-            return None
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in {"NoSuchKey", "404", "NotFound"}:
+                return None
+            raise
 
 
 def main() -> int:

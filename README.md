@@ -158,7 +158,7 @@ saturates in the studio condition and does not measure what the product needs.
 The canary slice is excluded: including it would let a strong in-domain model
 average away exactly the collapse the canary exists to detect.
 
-Full specification in [docs/scoring.md](docs/protocol.md). The complete architecture, market and economic design document (the basis of the whitepaper) is [docs/design.md](docs/design.md).
+Full specification in [docs/protocol.md](docs/protocol.md). The complete architecture, market and economic design document (the basis of the whitepaper) is [docs/design.md](docs/design.md).
 
 ---
 
@@ -243,8 +243,8 @@ The sandbox is the trust boundary: validators execute anonymous code on their
 own hardware. Report anything that escapes it, or that earns a score it did not
 earn, per [SECURITY.md](SECURITY.md) rather than in a public issue.
 
-Operator runbooks live in [docs/operations/](docs/operations/): running a
-validator, responding to an incident, and publishing a runtime.
+Running a validator, responding to an incident and publishing a runtime are all
+in [docs/validator.md](docs/validator.md).
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers what review looks for.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records what the runtime

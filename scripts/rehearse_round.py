@@ -2,9 +2,9 @@
 
 Everything a mainnet round does except reading commitments and setting
 weights: draw from the corpus, stage clips, extract reference keypoints, and
-for each submission fetch weights, pull the image, count parameters by
-traversal, run the determinism fixture, execute in the sandbox, parse, score,
-gate, then publish the record. The corpus can be public data
+for each submission fetch weights, count parameters by traversal, run the
+determinism fixture, execute in the sandbox, parse, score, gate, then publish
+the record. The corpus can be public data
 (``scripts/pool_from_public_corpora.py``); the record's ``kind`` says so.
 
 Usage:

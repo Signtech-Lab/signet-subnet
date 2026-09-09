@@ -17,7 +17,7 @@ number a miner reads before spending a week of compute is not decoration.
 ```bash
 make test           # the full suite
 ruff check .        # lint
-python3 scripts/provision_runtime.py --check   # the runtime matches its pinned lock
+signet validator provision --check             # the runtime matches its pinned lock
 ```
 
 CI runs all three, builds the network runtime, and confirms it imports offline.

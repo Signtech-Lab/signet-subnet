@@ -10,6 +10,61 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Nothing answers a failure with a plausible number
+
+Not a spec change. No constant, formula or threshold moves. This is an end-to-end
+audit of the paths that had no test able to run them, and everything it found was
+the same shape: code that reported success, or a reasonable-looking value, when
+what had actually happened was a failure.
+
+**The upload-grant service could never have run.** Both halves of it were written
+against the v8 SDK. `SubtensorChain` called `subtensor.metagraph()` and
+`subtensor.get_commitment()`, and `request_upload_grant.py` called
+`bt.subtensor()`, `bt.wallet()` and `subtensor.commit()`. None of those exist on
+the v11 `Subtensor` the subnet pins, and every unit test passed, because the
+service was only ever exercised through in-memory doubles. A double proves the
+policy is right; it cannot prove the SDK call is real.
+
+Both now read and write through `signet.common.chain`, the one module that knows
+the SDK's shape: `fetch_commitments` for the raw payloads a grant request needs,
+`write_raw_commitment` for the write a manifest commitment already used. One
+commitment slot per hotkey, one implementation of each direction.
+`test_chain.py` now checks those names against the installed SDK and the fields
+the metagraph reader takes off a commitment, and refuses a second module that
+imports bittensor directly.
+
+**What a submission may import is now written down.** The sandbox binds the
+`signet` package read-only and puts it on the path, so submissions import from
+it, and the reference model does. That made it an interface, and it went
+undocumented for three specs. `signet.pose.layout.SCORED_LANDMARKS` was renamed
+to `BODY_HAND_LANDMARKS`; the published reference model kept importing the old
+name; nothing failed at the rename. It failed on a validator, at round time, as
+an `ImportError` the round scored **R03, "model did not load"**: a rejection that
+reads as the miner shipping a broken model, for a rename on our side, and one
+the miner cannot reproduce. The surface is listed in `docs/miner.md` and pinned
+by `tests/unit/test_submission_api.py`.
+
+**Six silent fallbacks, each replaced with the fault it was hiding.** An
+unreadable file under a staged model returned "not a model file" and contributed
+zero parameters, which surfaced as the miner misdeclaring (R05). `seed_everything`
+passed over a missing numpy or torch, leaving the RNG unseeded, which surfaces as
+the miner being nondeterministic (R06). `_interpreter_binds` returned no binds
+when it could not read `pyvenv.cfg`, reproducing the exact `execvp: No such file
+or directory` it exists to prevent. The grant service read a chain error as
+"nobody asked for a grant" and a credential error as "no grant published yet",
+the second of which would re-mint every pass and invalidate the credential a
+miner was uploading with. Each of the six has a test that fails when the fallback
+is put back.
+
+**Documentation checks stopped at `*.md`.** They scanned `docs/` and the README
+only, so `runtime/README.md`, `CONTRIBUTING.md`, `THIRD_PARTY_NOTICES.md` and the
+reference model's README were never checked, and prose inside the code was never
+checked at all: `rehearse_round.py` described itself as pulling a container image
+for three specs after the container was gone. The scan now covers every markdown
+file except this one, plus every module and script docstring, and it verifies that
+cited paths exist. Four documents told readers to run `python scripts/....py`
+around the CLI; CI did the same in two steps. Both now run what the docs say.
+
 ## Upload grants: write access without anyone issuing a key
 
 Not a spec change. No constant, formula or threshold moves, and a validator

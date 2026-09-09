@@ -22,8 +22,8 @@ installed the same packages, and `scripts/provision_runtime.py --check` asks the
 provisioned interpreter what it actually has rather than trusting the build.
 
 ```bash
-python scripts/provision_runtime.py            # build it, then verify it
-python scripts/provision_runtime.py --check     # verify only
+signet validator provision                     # build it, then verify it
+signet validator provision --check             # verify only
 ```
 
 Regenerating a lock changes what already-committed submissions would execute in,

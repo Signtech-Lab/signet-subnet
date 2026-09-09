@@ -17,7 +17,7 @@ actually change a number:
   local edit is exactly the kind of drift this is meant to expose.
 * **torch, CUDA and the device** matter only for BLEURT, which is a neural
   network: the one metric here that is not exact arithmetic. Its reproducibility
-  is bounded rather than absolute; see ``docs/scoring.md``.
+  is bounded rather than absolute; see ``docs/protocol.md``.
 
 Nothing here is consensus. It is evidence about consensus.
 """

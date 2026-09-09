@@ -320,15 +320,27 @@ def _interpreter_binds(runtime: Path) -> list[str]:
     config = Path(runtime) / runtime_env.ENV_SUBDIR / "pyvenv.cfg"
     try:
         text = config.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    except OSError as exc:
+        # Binding nothing and letting bwrap run would reproduce the exact
+        # failure this function exists to prevent: `execvp .../bin/python3: No
+        # such file or directory`, blamed on the submission. The provisioned
+        # runtime always has this file.
+        raise SandboxUnavailable(
+            f"the runtime at {runtime} has no readable {runtime_env.ENV_SUBDIR}/"
+            f"pyvenv.cfg ({type(exc).__name__}), so its interpreter cannot be "
+            "resolved. Re-provision with scripts/provision_runtime.py"
+        ) from exc
     home = ""
     for line in text.splitlines():
         key, _, value = line.partition("=")
         if key.strip() == "home":
             home = value.strip()
     if not home:
-        return []
+        raise SandboxUnavailable(
+            f"the runtime at {runtime} declares no `home` in pyvenv.cfg, so the "
+            "interpreter it was built from cannot be found. Re-provision with "
+            "scripts/provision_runtime.py"
+        )
     # `home` is the directory holding the interpreter; the installation is its
     # parent, which is where the standard library lives.
     base = Path(home).resolve()

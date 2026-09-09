@@ -166,6 +166,33 @@ def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
     )
 
 
+def fetch_commitments(subtensor, netuid: int) -> tuple[dict[str, str], set[str]]:
+    """Every hotkey's raw commitment payload, unparsed, plus who is registered.
+
+    :func:`fetch_metagraph` is the validator's view: it keeps only this subnet's
+    manifest commitments and parses them. The grant service needs the opposite,
+    because a grant request occupies the same one commitment slot under a
+    different magic string, so filtering to manifests here would hide every
+    request. Both read the same single metagraph call.
+
+    The registered set travels with the payloads rather than being fetched again:
+    a hotkey that deregistered between the two reads would otherwise be served a
+    credential for a slot nobody is accountable for.
+    """
+    graph = subtensor.subnets.metagraph(netuid=netuid)
+    uid_to_hotkey = {int(n.uid): str(n.hotkey) for n in graph.neurons}
+
+    payloads: dict[str, str] = {}
+    for uid, record in sorted(graph.commitments.items()):
+        payload = getattr(record, "data", None)
+        hotkey = uid_to_hotkey.get(int(uid))
+        if not payload or hotkey is None:
+            continue
+        payloads[hotkey] = str(payload)
+
+    return payloads, set(uid_to_hotkey.values())
+
+
 def write_commitment(subtensor, wallet, netuid: int, commitment: Commitment) -> tuple[bool, str]:
     """Publish a miner's commitment.
 
@@ -177,7 +204,18 @@ def write_commitment(subtensor, wallet, netuid: int, commitment: Commitment) -> 
     Signed with the **hotkey**: a commitment is a statement by the neuron, and
     the default signer is the coldkey.
     """
-    payload = commitment.encode()
+    return write_raw_commitment(subtensor, wallet, netuid, commitment.encode())
+
+
+def write_raw_commitment(subtensor, wallet, netuid: int, payload: str) -> tuple[bool, str]:
+    """Publish an arbitrary payload into the hotkey's one commitment slot.
+
+    A manifest commitment and an upload-grant request are the same on-chain
+    write under different magic strings, and there is exactly one slot per
+    hotkey, so they share this. Keeping one implementation is the point: the SDK
+    exposes no ``set_commitment`` intent, the Commitments call has to be composed
+    by hand, and a second hand-composed copy is a second thing to get wrong.
+    """
     raw = payload.encode("utf-8")
     if len(raw) > MAX_RAW_FIELD_BYTES:
         return False, f"payload is {len(raw)} bytes, above the {MAX_RAW_FIELD_BYTES}-byte limit"

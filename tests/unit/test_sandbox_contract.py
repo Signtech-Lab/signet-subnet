@@ -48,6 +48,13 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(ex, "_gpu_binds", lambda devices: list(_FAKE_GPU))
     monkeypatch.setattr(ex.SandboxExecutor, "_preflight", lambda self: None)
     monkeypatch.setattr(ex.shutil, "which", lambda name: f"/usr/bin/{name}")
+    # A provisioned runtime always carries this, and `_interpreter_binds` refuses
+    # to run without it. `home = /usr/bin` is the ordinary case: the interpreter
+    # is the distribution's, already inside the sandbox root, so it adds no bind
+    # and the mount-set assertions below stay about everything else.
+    env = tmp_path / "runtime" / ex.runtime_env.ENV_SUBDIR
+    env.mkdir(parents=True, exist_ok=True)
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\nversion = 3.12.0\n", encoding="utf-8")
     return ex.SandboxExecutor(ex.SandboxConfig(runtime_overrides={
         C.DEFAULT_RUNTIME: tmp_path / "runtime",
     }))
@@ -454,4 +461,24 @@ def test_a_runtime_whose_interpreter_is_gone_is_refused_not_run(tmp_path):
         "home = /nonexistent/python/bin\nversion = 3.10.0\n", encoding="utf-8"
     )
     with pytest.raises(ex.SandboxUnavailable, match="does not exist"):
+        ex._interpreter_binds(root)
+
+
+def test_a_runtime_with_no_pyvenv_cfg_is_refused_not_run(tmp_path):
+    """The same failure with the cause one level further out. Returning no binds
+    and letting bwrap try produces `execvp .../bin/python3: No such file or
+    directory`, which is the message this function exists to prevent."""
+    root = tmp_path / "runtime"
+    (root / "env").mkdir(parents=True)
+    with pytest.raises(ex.SandboxUnavailable, match="pyvenv.cfg"):
+        ex._interpreter_binds(root)
+
+
+def test_a_pyvenv_cfg_declaring_no_home_is_refused_not_run(tmp_path):
+    """A truncated or hand-edited config. There is nothing to bind and no way to
+    know it, so it says so rather than binding nothing."""
+    root = tmp_path / "runtime"
+    (root / "env").mkdir(parents=True)
+    (root / "env" / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+    with pytest.raises(ex.SandboxUnavailable, match="no `home`"):
         ex._interpreter_binds(root)

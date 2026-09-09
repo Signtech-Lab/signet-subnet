@@ -88,7 +88,8 @@ jobs:
       - name: The runner loads inside the runtime, offline
         run: |
           RUNTIME="$HOME/.signet/runtimes/$(python3 -c 'from signet.common import constants as C; print(C.DEFAULT_RUNTIME)')"
-          bwrap --unshare-all --clearenv \
+          unshare --user --map-root-user --mount --net \
+          bwrap --unshare-user --unshare-ipc --unshare-pid --unshare-uts --clearenv \
             --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
             --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin \
             --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
@@ -111,7 +112,9 @@ jobs:
           test ! -x /usr/bin/docker || echo "docker present on the runner; the sandbox does not use it"
           python3 - <<'PY'
           import subprocess, sys
-          argv = ["bwrap", "--unshare-all", "--clearenv",
+          argv = ["unshare", "--user", "--map-root-user", "--mount", "--net",
+                  "bwrap", "--unshare-user", "--unshare-ipc", "--unshare-pid",
+                  "--unshare-uts", "--clearenv",
                   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
                   "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
                   "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",

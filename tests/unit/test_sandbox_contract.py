@@ -154,11 +154,26 @@ def test_the_model_and_the_clips_are_read_only(argv):
 # ---------------------------------------------------------------------------
 
 def test_networking_is_unshared(argv):
-    """R07 is a published rejection code. It has to be true, not intended."""
-    assert "--unshare-all" in argv, (
-        "without --unshare-all the sandbox has a network interface, and every "
-        "claim about offline execution and R07 is false"
+    """R07 is a published rejection code. It has to be true, not intended.
+
+    The network namespace comes from the launcher rather than from bwrap, and the
+    distinction is not cosmetic: bwrap brings loopback *up* when it unshares the
+    network, which needs CAP_NET_ADMIN in the namespace, and a host with
+    `apparmor_restrict_unprivileged_userns=1` — the Ubuntu 24.04 default — refuses
+    it. `unshare --net` needs no capability and leaves loopback down, which is
+    what we want anyway. Either way the namespace has no interface to route on.
+    """
+    assert "--net" in argv[:argv.index("bwrap")], (
+        "the launcher does not create a network namespace, so the sandbox "
+        "inherits the host's network and every claim about offline execution "
+        "and R07 is false"
     )
+    # bwrap must not unshare the network itself, or it fails on any host that
+    # restricts capabilities in an unprivileged user namespace.
+    assert "--unshare-all" not in argv
+    assert "--unshare-net" not in argv
+    for flag in ("--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-uts"):
+        assert flag in argv, f"the sandbox does not unshare {flag[len('--unshare-'):]}"
 
 
 def test_the_validators_environment_does_not_cross_into_the_sandbox(argv):

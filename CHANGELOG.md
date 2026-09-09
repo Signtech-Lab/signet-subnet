@@ -27,7 +27,7 @@ measured rather than assumed:
 
 | was | is now |
 |---|---|
-| `--network none` | `bwrap --unshare-all`: no interface to route on |
+| `--network none` | a network namespace from `unshare --net`: no interface to route on |
 | `--read-only` plus mounts | a minimal root built from `/usr`; the host is *absent* |
 | `--cap-drop ALL` | bubblewrap's default: no capabilities at exec |
 | `--security-opt no-new-privileges` | bubblewrap always sets `PR_SET_NO_NEW_PRIVS` |
@@ -36,6 +36,17 @@ measured rather than assumed:
 | `--cpus` | `taskset` affinity over a fixed CPU list |
 | `--tmpfs /tmp:size=` | a tmpfs sized inside an unprivileged user namespace |
 | `--user <uid:gid>` | the namespace's mapped root, which *is* that uid on disk |
+
+The network namespace comes from the launcher rather than from bubblewrap, which
+matters on more hosts than it sounds like: bubblewrap brings loopback *up* when
+it unshares the network itself, that needs `CAP_NET_ADMIN` inside the namespace,
+and a host with `kernel.apparmor_restrict_unprivileged_userns=1` — the Ubuntu
+24.04 default — refuses it. `unshare --net` needs no capability and leaves
+loopback down, which is what an offline sandbox wants anyway. The validator's
+preflight now builds the entire arrangement before a round depends on it, rather
+than checking that `unshare` alone works: the earlier check passed on a host
+where every submission would then have failed, which is a validator-side fault
+charged to nobody but abstains every round.
 
 **One property is stronger.** The sandbox root is assembled from `/usr` and
 nothing else, so the validator's home directory, `state/`, its wallet and the

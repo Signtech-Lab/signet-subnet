@@ -326,17 +326,38 @@ class SandboxExecutor:
         them, and the failure would otherwise surface mid-round as every
         submission failing for reasons that are not the miners'.
         """
+        # The whole arrangement, not just the outer namespaces: nested user
+        # namespaces, the mount, the network namespace, and bwrap's own
+        # capability requirements inside it. Checking only `unshare` would have
+        # passed on a host where bwrap then failed for every submission in every
+        # round — which is how this was found, on a runner with
+        # apparmor_restrict_unprivileged_userns=1.
         probe = subprocess.run(
-            ["unshare", "--user", "--map-root-user", "--mount", "true"],
+            [
+                "unshare", "--user", "--map-root-user", "--mount", "--net",
+                "bwrap",
+                "--unshare-user", "--unshare-ipc", "--unshare-pid",
+                "--unshare-uts", "--unshare-cgroup-try",
+                # The same root the real sandbox assembles, so the probe fails
+                # for the reasons a round would. Without the symlinks the
+                # dynamic loader is absent and execvp reports ENOENT, which
+                # reads as a missing program rather than a broken root.
+                *_root_binds(),
+                "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+                "--remount-ro", "/",
+                "/usr/bin/env", "true",
+            ],
             capture_output=True, text=True,
         )
         if probe.returncode != 0:
             raise SandboxUnavailable(
-                "this host refuses unprivileged user namespaces "
-                f"({probe.stderr.strip() or 'no detail'}). The sandbox is built from "
-                "them, so submissions cannot be isolated here. Check "
-                "kernel.unprivileged_userns_clone and any AppArmor restriction on "
-                "unprivileged userns"
+                "this host cannot build the sandbox "
+                f"({probe.stderr.strip() or 'no detail'}). Submissions cannot be "
+                "isolated here, so no round can be run honestly. Check that "
+                "unprivileged user namespaces are permitted "
+                "(kernel.unprivileged_userns_clone, and on Ubuntu 24.04 and later "
+                "kernel.apparmor_restrict_unprivileged_userns plus the "
+                "bwrap AppArmor profile)"
             )
 
     def timeout_for(self, video_seconds: float) -> int:
@@ -444,9 +465,21 @@ class SandboxExecutor:
 
         sandbox = [
             "bwrap",
-            # Every namespace, network included. Not a firewall rule the sandbox
-            # could route around: there is no interface to route on.
-            "--unshare-all",
+            # Every namespace except the network one, which the launcher below
+            # already created. bwrap brings loopback *up* when it unshares the
+            # network itself, and that needs CAP_NET_ADMIN in the namespace —
+            # which a host with apparmor_restrict_unprivileged_userns=1 does not
+            # grant, so `--unshare-all` fails there with
+            # "loopback: Failed RTM_NEWADDR: Operation not permitted". Ubuntu
+            # 24.04 sets that sysctl by default. `unshare --net` needs no such
+            # capability: it leaves loopback down, which is what we want anyway.
+            # The isolation is identical — the namespace has no interface to
+            # route on either way.
+            "--unshare-user",
+            "--unshare-ipc",
+            "--unshare-pid",
+            "--unshare-uts",
+            "--unshare-cgroup-try",
             # If the validator dies, so does the submission. Without this a
             # timed-out run could outlive the round that was measuring it.
             "--die-with-parent",
@@ -524,11 +557,13 @@ class SandboxExecutor:
             RUNNER_MOUNT,
         ]
 
-        # Outer layer: a user and mount namespace whose only purpose is to mount
-        # the scratch at a size bubblewrap 0.6 cannot set itself. It execs into
-        # the sandbox above, so nothing runs between the mount and the isolation.
+        # Outer layer: a user, mount and network namespace. The mount namespace is
+        # so the scratch can be mounted at a size bubblewrap 0.6 cannot set
+        # itself; the network namespace is the R07 guarantee, made here rather
+        # than in bwrap because it needs no capability this way. It execs into the
+        # sandbox above, so nothing runs between the mount and the isolation.
         launcher = [
-            "unshare", "--user", "--map-root-user", "--mount",
+            "unshare", "--user", "--map-root-user", "--mount", "--net",
             sys.executable, "-m", "signet.validator.scratchfs",
             str(mountpoint), str(self.config.scratch_bytes), "--",
         ]

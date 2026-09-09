@@ -3,9 +3,13 @@
 
     export SIGNET_CF_ACCOUNT_ID=...        # the R2 account
     export SIGNET_CF_API_TOKEN=...         # management token, stays on this host
-    export SIGNET_CF_PARENT_KEY_ID=...     # parent access key the grants derive from
+    export SIGNET_CF_PARENT_KEY_ID=...     # the R2 token's access key id
     export SIGNET_R2_BUCKET=signet-submissions
     export SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+
+`SIGNET_CF_PARENT_SECRET` is optional: Cloudflare derives an R2 token's S3
+secret as the SHA-256 of the token value, so it is computed from the API token
+unless you set it. Set it only if your key pair was made some other way.
 
     python scripts/grant_service.py --netuid <n> --once
 
@@ -20,6 +24,7 @@ wants. Without it the service loops on `--interval`.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import os
 import sys
@@ -96,10 +101,22 @@ def main() -> int:
     setup_logging()
 
     required = ("SIGNET_CF_ACCOUNT_ID", "SIGNET_CF_API_TOKEN", "SIGNET_CF_PARENT_KEY_ID",
-                "SIGNET_CF_PARENT_SECRET", "SIGNET_R2_BUCKET", "SIGNET_R2_ENDPOINT")
+                "SIGNET_R2_BUCKET", "SIGNET_R2_ENDPOINT")
     missing = [name for name in required if not os.environ.get(name)]
     if missing:
         raise SystemExit(f"set {', '.join(missing)} first; see this file's docstring")
+
+    # Cloudflare derives the S3 secret for an R2 API token as the SHA-256 of the
+    # token value, and shows the pair once at creation. Operators reliably end up
+    # with a key id and a secret that do not go together, which surfaces only as
+    # SignatureDoesNotMatch on the first write. Deriving it here removes the
+    # chance to mismatch them; an explicitly set secret still wins, because a
+    # token created some other way may not follow the derivation.
+    if not os.environ.get("SIGNET_CF_PARENT_SECRET"):
+        os.environ["SIGNET_CF_PARENT_SECRET"] = hashlib.sha256(
+            os.environ["SIGNET_CF_API_TOKEN"].encode()
+        ).hexdigest()
+        log.info("derived the parent S3 secret from the API token")
 
     minter = CloudflareMinter(
         account_id=os.environ["SIGNET_CF_ACCOUNT_ID"],

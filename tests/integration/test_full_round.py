@@ -239,9 +239,9 @@ class TestRoundToWeights:
         view = MetagraphView(
             netuid=1, block=1, owner_hotkey="owner",
             neurons=[
-                NeuronView(0, "owner", 1.0, True),
-                NeuronView(1, "alice", 1.0, False),
-                NeuronView(2, "mallory", 1.0, False),
+                NeuronView(0, "owner"),
+                NeuronView(1, "alice"),
+                NeuronView(2, "mallory"),
             ],
             submissions=[],
         )

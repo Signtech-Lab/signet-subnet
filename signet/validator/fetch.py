@@ -22,16 +22,17 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from signet import __spec_version__
 from signet.common.hashing import verify_files
+from signet.common.http import USER_AGENT
 from signet.common.schemas import GateVerdict, Manifest
 from signet.scoring import gates
 
 log = logging.getLogger(__name__)
 
 #: Sent on every read. The store is fronted by a proxy that rejects default
-#: library agents, and being rejected is not the submission's fault.
-_USER_AGENT = f"signet-validator/{__spec_version__}"
+#: library agents, and being rejected is not the submission's fault. Defined
+#: once in signet.common.http, because the same omission broke the grant fetch.
+_USER_AGENT = USER_AGENT
 
 
 @dataclass

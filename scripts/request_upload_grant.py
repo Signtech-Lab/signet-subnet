@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ask for upload access, by writing one line on chain.
 
-    python scripts/request_upload_grant.py --wallet.name my --wallet.hotkey miner
+    signet miner grant --wallet.name my --wallet.hotkey miner
 
 Generates an X25519 keypair, keeps the secret in `~/.signet/grant-key.json`
 (mode 0600) and commits the public half. The grant service reads it, seals a
@@ -12,7 +12,7 @@ Two things worth knowing:
 
 * **This overwrites your manifest commitment**, because a hotkey has one
   commitment slot. Run this before uploading and commit the manifest afterwards,
-  which is the order `neurons/miner.py --dry-run` then upload then commit
+  which is the order `signet miner commit --dry-run` then upload then commit
   already follows.
 * **Rotating is committing a new key.** If the secret leaks, run this again: the
   service mints a fresh grant for the new key, and the old ciphertext becomes
@@ -79,7 +79,7 @@ def main() -> int:
         print(f"commitment failed: {message}", file=sys.stderr)
         return 1
     print(f"committed for {wallet.hotkey.ss58_address} on netuid {args.netuid}")
-    print("collect the grant with: python scripts/fetch_upload_grant.py")
+    print("collect the grant with: signet miner fetch")
     return 0
 
 

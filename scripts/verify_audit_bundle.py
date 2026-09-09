@@ -5,12 +5,12 @@ the script anyone runs before believing a leaderboard. It talks to no server,
 needs no credentials, and does not trust the validator that produced the file:
 every number is re-derived from the evidence beside it.
 
-    python3 scripts/verify_audit_bundle.py round_000004.bundle.json
+    signet audit verify round_000004.bundle.json
 
 To check a reference that has since been disclosed: clips rotate out of the
 pool eventually, and that is when the corpus commitment becomes checkable:
 
-    python3 scripts/verify_audit_bundle.py bundle.json \\
+    signet audit verify bundle.json \\
         --disclose clip_id="the certified English translation" \\
         --proof proof.json
 

@@ -128,8 +128,20 @@ def _run(command: Command, argv: list[str], invoked_as: str) -> int:
     namespace = {"__name__": "__main__", "__file__": str(target), "__doc__": None}
     try:
         exec(compile(target.read_text(encoding="utf-8"), str(target), "exec"), namespace)
-    except SystemExit as exit_code:
-        return int(exit_code.code or 0)
+    except SystemExit as raised:
+        # SystemExit.code is whatever was raised. `raise SystemExit("message")`
+        # is how every script here reports a fatal error, and int() on that
+        # message raises ValueError: the message the user needed was replaced by
+        # a traceback, and the process still exited 0. So the three cases are
+        # separated: an int is a status, None is success, and anything else is a
+        # message to print, exiting non-zero as the script intended.
+        code = raised.code
+        if code is None:
+            return 0
+        if isinstance(code, int):
+            return code
+        print(f"{invoked_as}: {code}", file=sys.stderr)
+        return 1
     return 0
 
 

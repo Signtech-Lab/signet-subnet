@@ -276,7 +276,7 @@ def verify(profile: str, root: Path) -> tuple[bool, str]:
         if not assets_ok:
             return False, (
                 f"packages match but assets do not: {assets_detail}. "
-                "Re-provision with scripts/provision_runtime.py"
+                "Re-provision with signet validator provision"
             )
         return True, (
             f"{len(locked)} packages, digest {package_digest(locked)[:12]}...; {assets_detail}"
@@ -299,7 +299,7 @@ def verify(profile: str, root: Path) -> tuple[bool, str]:
     return False, (
         f"the environment at {root.name} does not match the {profile!r} lock, "
         + "; ".join(parts)
-        + ". Re-provision with scripts/provision_runtime.py"
+        + ". Re-provision with signet validator provision"
     )
 
 

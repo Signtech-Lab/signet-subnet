@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Collect the sealed grant and print the environment to upload with.
 
-    eval "$(python scripts/fetch_upload_grant.py --hotkey <ss58> --export)"
-    python scripts/upload_submission.py --model-dir ./my-model ...
+    eval "$(signet miner fetch --hotkey <ss58> --export)"
+    signet miner upload --model-dir ./my-model ...
 
 The mailbox is public: the ciphertext is fetched over plain HTTPS with no
 credentials, exactly like a submission. It is sealed to the key you committed,
@@ -20,8 +20,6 @@ import argparse
 import json
 import shlex
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -29,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from Crypto.PublicKey import ECC  # noqa: E402
 
 from signet.common import constants as C  # noqa: E402
+from signet.common.http import FetchError, fetch_bytes  # noqa: E402
 from signet.grants.protocol import GrantError, open_grant  # noqa: E402
 from signet.grants.service import MAILBOX_PREFIX  # noqa: E402
 
@@ -40,24 +39,27 @@ def load_key(path: Path) -> ECC.EccKey:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise SystemExit(
-            f"no grant key at {path}: run scripts/request_upload_grant.py first ({exc})"
+            f"no grant key at {path}: run signet miner grant first ({exc})"
         ) from None
     return ECC.import_key(payload["private_key_pem"])
 
 
 def fetch(url: str) -> bytes:
+    """The mailbox is public, so this needs no credential: only the header.
+
+    Without an explicit User-Agent, Cloudflare answers the default
+    ``Python-urllib`` one with 403 on an object anyone can read, which is why
+    this goes through ``signet.common.http`` rather than calling urlopen.
+    """
     try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            return response.read()
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
+        return fetch_bytes(url, timeout=60)
+    except FetchError as exc:
+        if "HTTP 404" in str(exc):
             raise SystemExit(
                 "no grant published for that hotkey yet. The service reads the "
                 "chain on a cycle; commit the request, then try again shortly."
             ) from None
-        raise SystemExit(f"fetching the grant failed: HTTP {exc.code}") from None
-    except urllib.error.URLError as exc:
-        raise SystemExit(f"fetching the grant failed: {exc.reason}") from None
+        raise SystemExit(f"fetching the grant failed: {exc}") from None
 
 
 def main() -> int:
@@ -106,7 +108,7 @@ def main() -> int:
     print(f"  bucket   {grant.bucket}")
     print(f"  prefix   {grant.prefix}   (the only place it may write)")
     print(f"  expires  {grant.expires_at}")
-    print("\nexport it with: --export, then run scripts/upload_submission.py")
+    print("\nexport it with: --export, then run signet miner upload")
     return 0
 
 

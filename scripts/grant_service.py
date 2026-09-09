@@ -11,7 +11,7 @@
 secret as the SHA-256 of the token value, so it is computed from the API token
 unless you set it. Set it only if your key pair was made some other way.
 
-    python scripts/grant_service.py --netuid <n> --once
+    signet owner grants --netuid <n> --once
 
 It listens on nothing. Requests arrive as on-chain commitments and grants leave
 through the same public bucket everything else is read from, so this can run

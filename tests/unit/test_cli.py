@@ -146,3 +146,39 @@ def test_every_flag_the_docs_pass_to_a_command_exists_on_it():
         missing += [f"signet {group} {command} {flag}" for flag in sorted(flags)
                    if flag not in helptext]
     assert not missing, f"the docs pass flags these commands do not accept: {missing}"
+
+
+def test_no_user_facing_message_sends_anyone_to_a_bare_script():
+    """`--help` renders each script's module docstring, so a Usage line reading
+    `python scripts/x.py` is shown to the person who just typed `signet ...` and
+    is what they copy next. Runtime errors have the same problem: "Re-provision
+    with scripts/provision_runtime.py" names a path that exists only in a git
+    checkout, not in a pip install.
+
+    The dispatch table is the exception, and the only one: it is how the CLI
+    finds the file, so those strings are the mapping rather than advice.
+    """
+    offenders = []
+    for path in sorted([*(ROOT / "signet").rglob("*.py"),
+                        *(ROOT / "neurons").rglob("*.py"),
+                        *(ROOT / "scripts").rglob("*.py")]):
+        if "__pycache__" in path.parts:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "Command(" in line or "__file__" in line:
+                continue
+            if re.search(r"(scripts|neurons)/[a-z_]+\.py", line):
+                offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+    assert not offenders, (
+        f"these name a script path instead of the command that runs it: {offenders}"
+    )
+
+
+def test_the_dispatch_table_is_the_only_place_those_paths_live():
+    """Otherwise the check above is passing because the mapping moved somewhere
+    it cannot see."""
+    table = (ROOT / "signet" / "cli.py").read_text(encoding="utf-8")
+    assert table.count("Command(") >= 12, "the dispatch table has shrunk unexpectedly"
+    for group, (_summary, commands) in cli.GROUPS.items():
+        for command in commands:
+            assert (ROOT / command.path).exists(), f"signet {group} {command.name} -> {command.path}"

@@ -7,14 +7,14 @@ what the chain pins and what the validator verifies before it runs anything.
 
 Credentials come from the environment and are never written anywhere:
 
-    eval "$(python scripts/fetch_upload_grant.py --hotkey <ss58> --export)"
+    eval "$(signet miner fetch --hotkey <ss58> --export)"
 
 which sets SIGNET_R2_ENDPOINT, SIGNET_R2_ACCESS_KEY_ID,
 SIGNET_R2_SECRET_ACCESS_KEY and SIGNET_R2_SESSION_TOKEN from a grant sealed to
 your hotkey. Nobody issues you a key by hand: you commit a request on chain and
 collect the grant. See signet/grants/.
 
-    python scripts/upload_submission.py --model-dir ./my-model \\
+    signet miner upload --model-dir ./my-model \\
         --prefix 5FyourHotkey/asl --revision v1 \\
         --total-parameters 610000000 --architecture-family pose-encoder+mt5 \\
         --base-model google/mt5-base
@@ -49,7 +49,7 @@ def client():
     if missing:
         raise SystemExit(f"set {', '.join(missing)} first; see this file's docstring")
 
-    # A grant from scripts/fetch_upload_grant.py is a temporary credential, so
+    # A grant from signet miner fetch is a temporary credential, so
     # it carries a session token; a long-lived key does not. Passing None for a
     # key that has no token is what boto3 expects, so the same call serves both.
     return boto3.client(

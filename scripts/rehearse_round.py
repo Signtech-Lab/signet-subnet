@@ -5,10 +5,10 @@ weights: draw from the corpus, stage clips, extract reference keypoints, and
 for each submission fetch weights, count parameters by traversal, run the
 determinism fixture, execute in the sandbox, parse, score, gate, then publish
 the record. The corpus can be public data
-(``scripts/pool_from_public_corpora.py``); the record's ``kind`` says so.
+(``signet owner pool``); the record's ``kind`` says so.
 
 Usage:
-    python scripts/rehearse_round.py --manifests state/rehearsal/manifests.json \\
+    signet validator rehearse --manifests state/rehearsal/manifests.json \\
         --round-id 1 [--no-bleurt] [--bootstrap-history]
 """
 

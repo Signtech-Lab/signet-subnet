@@ -41,12 +41,17 @@ MAX_RAW_FIELD_BYTES = 128
 
 @dataclass(frozen=True)
 class NeuronView:
-    """One registered neuron, as this subnet needs to see it."""
+    """One registered neuron, as this subnet needs to see it.
+
+    Only what is actually read. It carried ``stake`` and ``is_validator`` as
+    well, and nothing anywhere consumed either: the weight vector is resolved
+    from hotkeys and uids, and ``SetWeights`` preflights registration and the
+    rate limit itself. ``stake`` was worse than unused, because building it
+    crashed. See :func:`fetch_metagraph`.
+    """
 
     uid: int
     hotkey: str
-    stake: float
-    is_validator: bool
 
 
 @dataclass(frozen=True)
@@ -119,16 +124,21 @@ def current_block(subtensor) -> int:
 
 
 def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
-    """Read the metagraph and every commitment on it in one call."""
+    """Read the metagraph and every commitment on it in one call.
+
+    This used to build a ``stake`` float per neuron with
+    ``float(n.total_stake)``, which raises ``TypeError`` on a real metagraph:
+    ``total_stake`` is a ``Balance``, and ``Balance`` defines no ``__float__``.
+    So the first call of every round died before it read a single commitment, and
+    only a live chain could show it. The obvious repair is ``.tao``, and that is
+    also wrong: a neuron's stake is denominated in the subnet's alpha, and
+    ``Balance.tao`` raises ``UnitMismatchError`` for alpha. ``.amount`` is the
+    unit-agnostic accessor, but nothing read the field, so it is gone instead.
+    """
     graph = subtensor.subnets.metagraph(netuid=netuid)
 
     neurons = [
-        NeuronView(
-            uid=int(n.uid),
-            hotkey=str(n.hotkey),
-            stake=float(getattr(n, "total_stake", 0.0) or 0.0),
-            is_validator=bool(getattr(n, "validator_permit", False)),
-        )
+        NeuronView(uid=int(n.uid), hotkey=str(n.hotkey))
         for n in graph.neurons
     ]
     registered = {n.hotkey for n in neurons}

@@ -21,7 +21,7 @@ references:
     clip_id  reference
 
 Usage:
-    python scripts/local_eval.py --predictions preds.jsonl --references refs.tsv
+    signet miner eval --predictions preds.jsonl --references refs.tsv
 """
 
 from __future__ import annotations

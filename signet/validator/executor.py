@@ -328,7 +328,7 @@ def _interpreter_binds(runtime: Path) -> list[str]:
         raise SandboxUnavailable(
             f"the runtime at {runtime} has no readable {runtime_env.ENV_SUBDIR}/"
             f"pyvenv.cfg ({type(exc).__name__}), so its interpreter cannot be "
-            "resolved. Re-provision with scripts/provision_runtime.py"
+            "resolved. Re-provision with signet validator provision"
         ) from exc
     home = ""
     for line in text.splitlines():
@@ -339,7 +339,7 @@ def _interpreter_binds(runtime: Path) -> list[str]:
         raise SandboxUnavailable(
             f"the runtime at {runtime} declares no `home` in pyvenv.cfg, so the "
             "interpreter it was built from cannot be found. Re-provision with "
-            "scripts/provision_runtime.py"
+            "signet validator provision"
         )
     # `home` is the directory holding the interpreter; the installation is its
     # parent, which is where the standard library lives.
@@ -351,7 +351,7 @@ def _interpreter_binds(runtime: Path) -> list[str]:
     if not prefix.is_dir():
         raise SandboxUnavailable(
             f"the runtime's interpreter was built from {prefix}, which does not "
-            "exist any more. Re-provision with scripts/provision_runtime.py"
+            "exist any more. Re-provision with signet validator provision"
         )
     return ["--ro-bind", str(prefix), str(prefix)]
 
@@ -460,7 +460,7 @@ class SandboxExecutor:
         if not runtime_env.interpreter(root).is_file():
             return False, (
                 f"runtime profile {profile!r} is not provisioned at {root}. Run "
-                "scripts/provision_runtime.py before validating"
+                "signet validator provision before validating"
             )
         try:
             return runtime_env.verify(profile, root)

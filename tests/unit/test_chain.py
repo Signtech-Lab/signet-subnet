@@ -27,7 +27,7 @@ from signet.common.commitments import Commitment
 
 def metagraph(hotkeys: list[str], owner: str = "owner") -> MetagraphView:
     neurons = [
-        NeuronView(uid=i, hotkey=hk, stake=1.0, is_validator=False)
+        NeuronView(uid=i, hotkey=hk)
         for i, hk in enumerate([owner, *hotkeys])
     ]
     return MetagraphView(

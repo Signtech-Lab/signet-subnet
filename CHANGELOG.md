@@ -10,6 +10,52 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Four things that only a live chain could show
+
+Not a spec change. The previous pass verified the v11 call surface by reading the
+SDK; this one ran the miner and owner paths against a real chain and the real
+store. Everything below was invisible to the suite and fatal in use.
+
+**Every round died on its first call.** `fetch_metagraph` built a `stake` float
+per neuron with `float(n.total_stake)`, and `total_stake` is a `Balance`, which
+defines no `__float__`. So a validator raised `TypeError` before reading a single
+commitment. The obvious repair is `.tao`, and it is also wrong: a neuron's stake
+is denominated in the subnet's alpha and `Balance.tao` raises `UnitMismatchError`
+for alpha, so the natural fix swaps one crash for another. Nothing read the field:
+it and `is_validator` are gone, and `NeuronView` now carries what is used.
+
+**Every miner collecting a grant got HTTP 403 on a public object.** The store is
+behind Cloudflare, which rejects the default `Python-urllib` user agent while
+answering curl and httpx normally. The weight fetcher already sent one; the grant
+fetch and the runtime provisioner did not. It reads exactly like a permissions
+problem, so the reader goes looking at bucket policy for something that is not
+about access at all, and no double reproduces it. Outbound HTTP now goes through
+`signet.common.http`, which is one function with the header on it.
+
+**The CLI replaced every error message with a traceback and exited 0.**
+`SystemExit.code` is whatever was raised, and every script here reports a fatal
+error as `raise SystemExit("message")`, so `int(code)` raised `ValueError` on the
+message the user needed. The three cases are now separate: an int is a status,
+`None` is success, anything else is a message to print before exiting non-zero.
+
+**A submission is attributed to the hotkey on the commitment, not to the uid's
+current holder** (from the previous pass, now confirmed against live data): the
+two agreed on every record read, which is why nothing would have noticed the day
+they stopped.
+
+Also: `--help` renders each script's docstring, so a `Usage:` line reading
+`python scripts/x.py` was shown to someone who had just typed `signet ...`.
+Together with the "re-provision with ..." errors, thirteen files named a path
+that exists only in a git checkout. All of them now name the command, and the
+dispatch table is the only place those paths live.
+
+What the run confirms working end to end, on chain and against the store: a
+hotkey-signed commitment (billed to the owning coldkey, which is how the runtime's
+fee filter treats `set_commitment`), reading it back and decoding it, the grant
+service minting and sealing, the miner opening the seal, and the credential
+writing its own prefix while being refused the bucket root, another miner's
+prefix, and the grant mailbox.
+
 ## Nothing answers a failure with a plausible number
 
 Not a spec change. No constant, formula or threshold moves. This is an end-to-end

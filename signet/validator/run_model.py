@@ -8,7 +8,8 @@ built itself, so every submission in every round is driven by identical code.
 What it does, in the two modes a round needs:
 
 ``--mode count``      load the model and count what it loaded, by traversal,
-                      for the parameter cap. Nothing is translated.
+                      to check it against the declaration. Nothing is
+                      translated, and size is not a limit — the VRAM budget is.
 ``--mode translate``  load the model once, then hand it clip paths one at a
                       time and write one JSONL line per clip.
 
@@ -250,9 +251,10 @@ def file_parameters(roots: list[Path]) -> tuple[dict[str, int], list[str]]:
 def _model_file_kind(path: Path) -> str | None:
     """Whether a file is an ONNX graph or a TFLite model, by content.
 
-    Suffixes are the miner's to choose, so a pose estimator shipped as
-    ``encoder.bin`` would otherwise be invisible to both this walk and the
-    torch traversal — a free pose estimator under the parameter cap.
+    Suffixes are the miner's to choose, so a keypoint estimator shipped as
+    ``encoder.bin`` would otherwise be invisible to both this walk and the torch
+    traversal, and the declared count would be checkable only against the part of
+    the model that happened to be named conventionally.
     """
     suffix = path.suffix.lower()
     if suffix == ".onnx":

@@ -1,9 +1,11 @@
 """The 543-landmark pose contract.
 
-Every submission emits a pose sequence in this layout, and the validator's
-reference extractor emits the same one. It is defined here once and imported
-everywhere: by the miner writing output, by the R11 layout gate, and by the
-DTW-PA-MPJPE metric.
+The layout the shared extractor emits, for models that use keypoints
+internally. It is **not** a submission contract: nothing sends pose to a
+validator, and nothing scores it — the keypoint component was removed in spec 4
+along with the R11 gate and the DTW-PA-MPJPE metric. It is defined here once so
+that a model using keypoints and the extractor producing them agree on one
+layout.
 
 Layout, in concatenation order::
 
@@ -86,14 +88,20 @@ SCORED_LANDMARKS: tuple[int, ...] = (
 
 
 class PoseLayoutError(ValueError):
-    """A pose payload did not conform to the contract (rejection code R11)."""
+    """A pose payload did not conform to this layout.
+
+    No longer a rejection: R11 was retired with the keypoint component in spec 4.
+    Raised for a model that validates its own internal keypoints, and by the
+    extractor's own tests.
+    """
 
 
 def validate_pose(pose, n_frames_expected: int | None = None) -> None:
     """Raise ``PoseLayoutError`` unless ``pose`` conforms.
 
     Accepts a nested list (as parsed from the runner's JSONL) or a numpy array.
-    Kept dependency-free on the list path so the R11 gate can run without numpy.
+    Kept dependency-free on the list path so it can run without numpy, which is
+    what lets the miner-side tooling import it without a tensor stack.
     """
     shape = getattr(pose, "shape", None)
     if shape is not None:

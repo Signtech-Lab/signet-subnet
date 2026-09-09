@@ -8,7 +8,14 @@ subcommand nobody tried.
 
 from __future__ import annotations
 
+import re
+import subprocess
+import sys
+from pathlib import Path
+
 from signet import cli
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_every_command_points_at_a_file_that_exists():
@@ -101,3 +108,41 @@ class TestBanner:
         from signet import banner
 
         assert banner.LOGO.isascii() and banner.TAGLINE.isascii()
+
+
+def test_every_flag_the_docs_pass_to_a_command_exists_on_it():
+    """A documented flag that argparse rejects is worse than an undocumented one.
+
+    The reader copies the line, gets `unrecognized arguments`, and has no way to
+    tell whether the flag was renamed or they mistyped it. `--help` is the only
+    authority, so it is asked, rather than a list here being kept in step by hand.
+
+    Slow by the standards of this file (one subprocess per command) and worth it:
+    these lines are the first thing a new miner or validator runs.
+    """
+    docs = [
+        path for path in ROOT.rglob("*.md")
+        if path.name != "CHANGELOG.md"
+        and not any(part in {".venv", "node_modules", "state", ".git"} for part in path.parts)
+    ]
+    documented: dict[tuple[str, str], set[str]] = {}
+    for path in docs:
+        for match in re.finditer(
+            r"signet\s+(miner|validator|audit|owner)\s+([a-z]+)([^\n`]*)",
+            path.read_text(encoding="utf-8"),
+        ):
+            group, command, rest = match.groups()
+            for flag in re.findall(r"(--[a-z][\w.-]*)", rest):
+                documented.setdefault((group, command), set()).add(flag)
+
+    assert documented, "no documented invocations found; the check would be vacuous"
+
+    missing = []
+    for (group, command), flags in sorted(documented.items()):
+        helptext = subprocess.run(
+            [sys.executable, "-m", "signet.cli", group, command, "--help"],
+            capture_output=True, text=True, cwd=ROOT,
+        ).stdout
+        missing += [f"signet {group} {command} {flag}" for flag in sorted(flags)
+                   if flag not in helptext]
+    assert not missing, f"the docs pass flags these commands do not accept: {missing}"

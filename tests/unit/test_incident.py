@@ -8,6 +8,10 @@ that actually paid someone.
 
 from __future__ import annotations
 
+import json
+import logging
+import re
+
 import pytest
 
 from signet.audit import incident as I
@@ -76,3 +80,82 @@ def test_who_was_in_flight_is_recorded_and_ordered():
 def test_every_category_builds():
     for category in I.CATEGORIES:
         assert I.verify(I.build(1, category, "something broke")) == []
+
+
+# ---------------------------------------------------------------------------
+# Every abstention leaves a record
+# ---------------------------------------------------------------------------
+
+class TestTheRoundLoopFilesOneEveryTime:
+    """`docs/validator.md` says "publish the incident every time, including when
+    the cause is embarrassing", and `publish_incident`'s own docstring says
+    "written for every abstention". Two of the round loop's four abstention paths
+    did not call it: a chain read that failed, and any unforeseen exception. Both
+    logged and moved on, so the public history was identical to the validator
+    having been switched off, and the gap sat exactly where the causes nobody
+    predicted are.
+    """
+
+    def loop(self):
+        from neurons import validator
+
+        return validator
+
+    def test_every_abstention_the_loop_catches_names_a_category(self):
+        """Read off the source: the loop is a `while True` around one call, and
+        importing it to drive it would need a chain, a wallet and a GPU."""
+        import inspect
+
+        source = inspect.getsource(self.loop().main)
+        caught = re.findall(r"except ([A-Za-z]+)", source)
+        assert "ChainUnavailable" in caught
+        assert "CorpusError" in caught
+        assert "Exception" in caught, "the catch-all is what makes this loop survive"
+        # Every handler that abstains records it. KeyboardInterrupt returns
+        # rather than abstaining, so it is the one that must not.
+        recording = source.count("record_abstention(")
+        assert recording >= 4, (
+            f"only {recording} abstention paths file an incident; the loop catches "
+            f"{caught}"
+        )
+
+    def test_a_round_that_could_not_be_numbered_writes_nothing(self, tmp_path, caplog):
+        """`current_block` failing leaves round_id at -1. An incident named for
+        round -1 sorts before every real round and collides with the next one, so
+        it is a worse record than none."""
+        with caplog.at_level(logging.ERROR):
+            self.loop().record_abstention(tmp_path, -1, "chain", "no route to the chain")
+        assert list(tmp_path.iterdir()) == []
+        assert "could not be numbered" in caplog.text
+
+    def test_a_numbered_round_writes_an_incident_that_verifies(self, tmp_path):
+        self.loop().record_abstention(tmp_path, 12, "chain", "no route to the chain")
+        written = list(tmp_path.iterdir())
+        assert [p.name for p in written] == ["round_000012.incident.json"]
+        record = json.loads(written[0].read_text(encoding="utf-8"))
+        assert record["category"] == "chain"
+        assert I.verify(record) == []
+
+    def test_a_records_directory_it_cannot_write_does_not_kill_the_loop(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """This runs inside an exception handler. Letting it raise would turn a
+        recoverable abstention into a crash, and the validator would stop scoring
+        rounds it could have scored."""
+        validator = self.loop()
+
+        def unwritable(*args, **kwargs):
+            raise OSError("read-only file system")
+
+        monkeypatch.setattr(validator, "publish_incident", unwritable)
+        with caplog.at_level(logging.ERROR):
+            validator.record_abstention(tmp_path, 12, "host", "a disk that is gone")
+        assert "could not publish the incident" in caplog.text
+
+    def test_every_category_the_loop_uses_is_a_real_one(self):
+        import inspect
+
+        source = inspect.getsource(self.loop().main)
+        used = set(re.findall(r'record_abstention\([^)]*?,\s*"([a-z]+)"', source, re.S))
+        assert used, "no categories found; the check would be vacuous"
+        assert used <= I.CATEGORIES, f"{used - I.CATEGORIES} are not incident categories"

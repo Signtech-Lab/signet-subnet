@@ -194,6 +194,35 @@ def publish_incident(records_dir: Path, round_id: int, category: str, detail: st
     return path
 
 
+def record_abstention(records_dir: Path, round_id: int, category: str, detail: str) -> None:
+    """File the incident for an abstention taken in the round loop.
+
+    Two things this does that the call sites should not each have to.
+
+    A round the validator never managed to number has nothing to file under:
+    `current_block` failing leaves `round_id` at -1, and an incident named for
+    round -1 is a worse record than none, because it collides with the next one
+    and sorts before every real round. The failure is logged and no file is
+    written.
+
+    And publishing is not allowed to take the loop down. This runs inside an
+    exception handler, so an incident that cannot be written (a full disk, a
+    read-only records directory) would otherwise replace a recoverable
+    abstention with a crash, and the validator would stop scoring rounds it could
+    have scored.
+    """
+    if round_id < 0:
+        log.error(
+            "not publishing an incident: the round could not be numbered, so "
+            "there is nothing to file it under (%s: %s)", category, detail,
+        )
+        return
+    try:
+        publish_incident(records_dir, round_id, category, detail)
+    except Exception:
+        log.exception("could not publish the incident for round %d", round_id)
+
+
 def run_once(config, subtensor, wallet, corpus: Corpus, executor: SandboxExecutor,
              round_id: int, previous_leader: str | None) -> str | None:
     metagraph = fetch_metagraph(subtensor, config.netuid)
@@ -295,21 +324,33 @@ def main(argv: list[str] | None = None) -> int:
         try:
             round_id = current_block(subtensor) // (C.ROUND_SECONDS // 12)
             leader = run_once(config, subtensor, wallet, corpus, executor, round_id, leader)
-        except (ChainUnavailable, InfrastructureError) as exc:
+        except ChainUnavailable as exc:
             # This side's failure: abstain from the round rather than score a
             # partial field or number the round from a guess.
             log.error("abstaining from round %d: %s", round_id, exc)
+            record_abstention(config.records_dir, round_id, "chain", str(exc))
+        except InfrastructureError as exc:
+            log.error("abstaining from round %d: %s", round_id, exc)
+            record_abstention(config.records_dir, round_id, "store", str(exc))
         except CorpusError as exc:
             # Abstain rather than score a round the corpus cannot support
             # honestly. A draw that violates cooldown or source diversity would
             # silently break the grounding measurement.
             log.error("abstaining from round %d: %s", round_id, exc)
-            publish_incident(config.records_dir, round_id, "corpus", str(exc))
+            record_abstention(config.records_dir, round_id, "corpus", str(exc))
         except KeyboardInterrupt:
             log.info("interrupted")
             return 0
-        except Exception:
+        except Exception as exc:
+            # The unexpected ones need the record most. Logged and left
+            # unpublished, an unforeseen failure is indistinguishable in the
+            # public history from the validator having been switched off, and
+            # the gap sits exactly where the causes nobody predicted are.
             log.exception("round %d failed", round_id)
+            record_abstention(
+                config.records_dir, round_id, "host",
+                f"unhandled {type(exc).__name__}: {exc}",
+            )
 
         if args.once:
             return 0

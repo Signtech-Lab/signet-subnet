@@ -56,6 +56,18 @@ the second of which would re-mint every pass and invalidate the credential a
 miner was uploading with. Each of the six has a test that fails when the fallback
 is put back.
 
+**Two of four abstention paths left no record.** `docs/validator.md` says
+"publish the incident every time, including when the cause is embarrassing", and
+`publish_incident`'s own docstring says "written for every abstention". A chain
+read that failed, and any unforeseen exception, only logged: so in the public
+history those rounds were indistinguishable from the validator having been
+switched off, and the gap sat exactly where the causes nobody predicted are. All
+four now file one, under the category naming the layer that failed, and the six
+categories are documented next to the runbook that reads them. A round the
+validator could not number still writes nothing, because an incident named for a
+round that does not exist collides with the next attempt: that case is logged and
+documented as the one exception.
+
 **Documentation checks stopped at `*.md`.** They scanned `docs/` and the README
 only, so `runtime/README.md`, `CONTRIBUTING.md`, `THIRD_PARTY_NOTICES.md` and the
 reference model's README were never checked, and prose inside the code was never

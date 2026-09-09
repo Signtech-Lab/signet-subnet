@@ -483,3 +483,17 @@ def test_no_module_docstring_points_at_a_path_that_is_gone():
                 if not (ROOT / clean).exists():
                     offenders.append(f"{path.relative_to(ROOT)}:{number}: {clean}")
     assert not offenders, f"code prose cites paths that do not exist: {offenders}"
+
+
+def test_the_documented_incident_categories_are_the_real_ones():
+    """A runbook that names a category the code cannot emit sends the reader
+    looking for a record that never gets written."""
+    from signet.audit import incident
+
+    text = (ROOT / "docs" / "validator.md").read_text(encoding="utf-8")
+    documented = set(re.findall(r"^\| `([a-z]+)` \|", text, re.M))
+    assert documented, "no category table found in docs/validator.md"
+    assert documented == incident.CATEGORIES, (
+        f"documented but not real: {sorted(documented - incident.CATEGORIES)}; "
+        f"real but undocumented: {sorted(incident.CATEGORIES - documented)}"
+    )

@@ -98,8 +98,9 @@ make runtime                         # provision the environment submissions run
 python neurons/validator.py --netuid <n> --once
 ```
 
-A validator needs 80 GB of GPU memory, a kernel that permits unprivileged user
-namespaces, and a copy of the held-out corpus.
+A validator needs one GPU of 40 GiB or more per submission it scores at a time,
+a kernel that permits unprivileged user namespaces, and a copy of the held-out
+corpus.
 That is a real cost, and it is the price of nobody having to be trusted for the
 subnet's central claim to hold. See [docs/validator.md](docs/validator.md).
 
@@ -115,7 +116,7 @@ subnet's central claim to hold. See [docs/validator.md](docs/validator.md).
 | Manifest | One JSON document; its digest is what goes on chain |
 | Input | Raw `.mp4`, handed to `translate()` one clip at a time |
 | Output | English text per clip. Nothing else |
-| Budget | 80 GiB of VRAM. Every miner starts from the same published base, so there is no parameter ceiling — what bounds a submission is fitting in the memory every validator provides |
+| Budget | 40 GiB of VRAM on one GPU. Every miner starts from the same published base, so there is no parameter ceiling — what bounds a submission is fitting in the memory every validator provides |
 | Budget | ≤ 8 s compute per second of video, after a 900 s load allowance |
 | Network | None |
 

@@ -10,6 +10,54 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Spec 7 — the VRAM budget is enforced, and says how many cards
+
+**Breaking for validators.** The budget goes from 80 GiB to **40 GiB on exactly
+one GPU**. Manifest schema stays 3.0 and no miner resubmits, but every validator
+must upgrade together and most will need to change nothing but the code — a
+single 48 GB card now satisfies the network, where 80 GB did not.
+
+Spec 5 introduced the budget with this claim: "The sandbox caps the process at
+the budget regardless of the card underneath, so a model that loads on an 80 GB
+A100 and one on 2x48 GB get identical allocations." **That was not true.**
+`cap_vram` read `get_device_properties(0)`, capped device 0 only, and returned
+the string `"budget 80 GiB >= device 47 GiB; no cap applied"` when the budget
+exceeded the card — which on the reference 4x48 GB host meant no cap at all.
+
+Measured, on that host, from inside the sandbox: the process saw **189 GiB**
+against a declared budget of 80. With the budget set to 1 GiB to make the shape
+visible, `cuda:0` refused a 2 GiB allocation and `cuda:1`, `cuda:2` and `cuda:3`
+each allowed it. So the same submission was given 189 GiB on a four-card
+validator and exactly 80 on an A100 — the precise consensus split the budget was
+introduced to prevent, announced in a diagnostic string nobody reads.
+
+Two changes fix it, and the second is the part that is easy to miss.
+
+**The cap applies to every visible device, and refuses when it cannot.** No
+branch of `cap_vram` returns a note any more; every failure raises a runtime
+fault, which is infrastructure-classified, so a validator that cannot enforce
+the allocation abstains rather than charging a miner. A card smaller than the
+budget is such a failure.
+
+**The allocation includes a device count.** A total alone does not define one: a
+model that loads in 40 GiB on one card may not load in the same total spread
+across two, so a validator free to choose the shape splits consensus on shape
+after the total is agreed. `SUBMISSION_GPU_COUNT` = 1 fixes it, the sandbox
+exposes exactly that many, and the runner refuses to start if it sees a different
+number. `SandboxConfig.gpu_devices` still chooses *which* cards; it can no longer
+choose how many.
+
+Why 40 and not 80: 80 was not enforceable on a single card anyone owns, and the
+alternative — spreading it — is the shape problem above. 40 GiB is one real card,
+and it admits the entire measured field: the 8B video-LLM loads at 16.90 GiB and
+the 7B at 14.57. It excludes 30B-class inference at 59.04 GiB, which nothing in
+the reproducible results needs.
+
+The gain for operators is not only correctness. One card per submission means a
+four-card host scores **four submissions at once**, and throughput is what
+actually bounds a round — at 64 submissions the slowest measured pipeline costs
+111 hours sequentially and does not fit a 24 h round at all.
+
 ## Spec 6 — no container runtime
 
 **Breaking for validators, not for submissions.** Manifest schema stays 3.0 and

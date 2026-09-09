@@ -327,8 +327,47 @@ def test_a_host_with_no_gpu_refuses_to_run_submissions(monkeypatch):
     """Not a fallback to CPU. Every submission would exceed the wall-clock
     budget and be rejected for this host's missing hardware."""
     monkeypatch.setattr(ex.glob, "glob", lambda pattern: [])
-    with pytest.raises(ex.SandboxUnavailable, match="no NVIDIA devices"):
-        ex._gpu_binds("all")
+    with pytest.raises(ex.SandboxUnavailable, match="resolves to 0"):
+        ex._gpu_binds("auto")
+
+
+def test_the_sandbox_exposes_exactly_the_protocol_device_count(monkeypatch):
+    """The count is half the allocation. A validator that exposed every card it
+    owned would give a submission several times what the network promised — which
+    is what happened before spec 7: 189 GiB against a declared 80, because the
+    cap read device 0 and the budget exceeded it, so nothing was capped at all.
+    """
+    monkeypatch.setattr(
+        ex.glob, "glob",
+        lambda pattern: [f"/dev/nvidia{i}" for i in range(4)],
+    )
+    monkeypatch.setattr(ex.Path, "exists", lambda self: True)
+    argv = ex._gpu_binds("auto")
+    exposed = [
+        argv[i + 1] for i, token in enumerate(argv)
+        if token == "--dev-bind" and argv[i + 1].rstrip("0123456789").endswith("nvidia")
+    ]
+    assert len(exposed) == C.SUBMISSION_GPU_COUNT, (
+        f"the sandbox exposes {exposed}, but the protocol gives a submission "
+        f"{C.SUBMISSION_GPU_COUNT}"
+    )
+
+
+def test_naming_the_wrong_number_of_devices_is_refused(monkeypatch):
+    """Which cards is the operator's choice; how many is not."""
+    monkeypatch.setattr(ex.Path, "exists", lambda self: True)
+    with pytest.raises(ex.SandboxUnavailable, match="exactly"):
+        ex._gpu_binds("0,1")
+
+
+def test_the_device_count_reaches_the_runner(argv):
+    """The runner refuses to start if the sandbox exposes a different number, so
+    it has to be told what to expect."""
+    settings = {
+        argv[i + 1]: argv[i + 2] for i, token in enumerate(argv) if token == "--setenv"
+    }
+    assert settings["SIGNET_GPU_COUNT"] == str(C.SUBMISSION_GPU_COUNT)
+    assert settings["SIGNET_VRAM_GIB"] == str(C.SUBMISSION_VRAM_GIB)
 
 
 def test_the_gpu_binds_include_the_control_nodes(monkeypatch, tmp_path):

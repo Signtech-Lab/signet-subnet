@@ -33,14 +33,23 @@ validator:
     type: ssd
   gpu:
     required: true
-    # Not a suggestion. `constants.SUBMISSION_VRAM_GIB` is the budget every
-    # submission is given, and it is consensus-critical: a validator with less
-    # will reject submissions other validators score, and the subnet will
-    # disagree with itself about the same model. There is no parameter cap any
-    # more — this is the bound that replaced it.
-    min_vram_gb: 80
-    recommended: "one A100/H100 80GB, or 2x 48GB (RTX 6000 Ada, L40S)"
-    note: "must equal or exceed constants.SUBMISSION_VRAM_GIB"
+    # Not a suggestion. `constants.SUBMISSION_VRAM_GIB` and
+    # `constants.SUBMISSION_GPU_COUNT` together are the allocation every
+    # submission is given, and both halves are consensus-critical. There is no
+    # parameter cap any more — this is the bound that replaced it.
+    #
+    # Per submission, on ONE card. A card smaller than the budget cannot enforce
+    # it; a submission spread over two cards is a different allocation at the
+    # same total, because a model that loads in 40 GiB on one card may not load
+    # in 2x20. The runner refuses to start rather than score under an allocation
+    # the rest of the network is not using.
+    min_vram_gb: 40
+    devices_per_submission: 1
+    recommended: "any 48 GB card (RTX 6000 Ada, L40S, A6000) or larger"
+    note: >
+      Per concurrent submission. Extra cards raise a validator's throughput —
+      four cards score four submissions at once — which is what actually bounds
+      a round; they do not raise what any one submission is given.
 
   network:
     min_download_mbps: 500  # submissions are multi-gigabyte, up to 64 per round

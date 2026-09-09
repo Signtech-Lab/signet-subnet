@@ -62,30 +62,59 @@ _ONNX_BYTES_PER_PARAMETER = 4
 _TFLITE_BYTES_PER_PARAMETER = 2
 
 
-def cap_vram(budget_gib: float) -> str:
+def cap_vram(budget_gib: float, expected_devices: int) -> str:
     """Limit what the submission may allocate, so every validator agrees.
 
     Without this the verdict depends on the validator's hardware: a model that
-    loads on an 80 GiB card and OOMs on a 48 GiB one would be scored by one
-    validator and rejected by another, and the subnet would disagree with itself
-    about the same submission. The budget is a protocol constant, so the process
-    sees the same ceiling everywhere regardless of the card underneath.
+    loads on a big card and OOMs on a small one would be scored by one validator
+    and rejected by another, and the subnet would disagree with itself about the
+    same submission. The budget is a protocol constant, so the process sees the
+    same ceiling everywhere regardless of the card underneath.
 
-    Reported rather than silently applied — a submission rejected for running out
-    of memory deserves to know how much it was given.
+    Every failure here raises rather than returning a note, and that is the point
+    of this version. The previous one read ``get_device_properties(0)``, capped
+    device 0 only, and returned ``"budget 80 GiB >= device 47 GiB; no cap
+    applied"`` when the budget exceeded the card — so on a four-card host a
+    submission was handed 189 GiB against a declared 80, and on an 80 GiB card it
+    was handed exactly 80. Measured, not theorised: with the budget set to 1 GiB,
+    ``cuda:0`` refused a 2 GiB allocation and ``cuda:1``, ``cuda:2`` and
+    ``cuda:3`` each allowed it.
+
+    That is the exact consensus split the budget exists to prevent, and it
+    announced itself in a string nobody reads. A validator that cannot enforce
+    the budget must abstain, not score.
     """
-    try:
-        import torch
+    import torch
 
-        if not torch.cuda.is_available():
-            return "no CUDA device; VRAM budget not applied"
-        total = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-        if budget_gib >= total:
-            return f"budget {budget_gib:.0f} GiB >= device {total:.0f} GiB; no cap applied"
-        torch.cuda.set_per_process_memory_fraction(budget_gib / total, 0)
-        return f"capped at {budget_gib:.0f} GiB of {total:.0f} GiB"
-    except Exception as exc:  # pragma: no cover - depends on the host
-        return f"VRAM cap not applied: {type(exc).__name__}: {exc}"
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: no CUDA device, so the {budget_gib:.0f} GiB budget "
+            "cannot be enforced. Scoring on CPU would exceed the wall-clock budget "
+            "for every submission and charge the miners for this host's hardware"
+        )
+
+    count = torch.cuda.device_count()
+    if count != expected_devices:
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: the sandbox exposes {count} GPU(s), but the protocol "
+            f"gives a submission {expected_devices}. A different number is a "
+            "different allocation, so this host would not be scoring what the rest "
+            "of the network scores"
+        )
+
+    reports = []
+    for index in range(count):
+        total = torch.cuda.get_device_properties(index).total_memory / (1024 ** 3)
+        if budget_gib > total:
+            raise RuntimeError(
+                f"{RUNTIME_FAULT}: cuda:{index} has {total:.0f} GiB but the budget is "
+                f"{budget_gib:.0f} GiB, so the budget cannot be enforced on it. A "
+                "validator whose cards are smaller than the budget gives every "
+                "submission less than the network promised; see min_compute.yml"
+            )
+        torch.cuda.set_per_process_memory_fraction(budget_gib / total, index)
+        reports.append(f"cuda:{index} {budget_gib:.0f}/{total:.0f} GiB")
+    return "capped " + ", ".join(reports)
 
 
 def seed_everything(seed: int) -> None:
@@ -365,10 +394,22 @@ def main() -> int:
     ap.add_argument("--vram-gib", type=float,
                     default=float(os.environ.get("SIGNET_VRAM_GIB", "0")),
                     help="memory the submission may use; the same on every validator")
+    ap.add_argument("--gpu-count", type=int,
+                    default=int(os.environ.get("SIGNET_GPU_COUNT", "0")),
+                    help="GPUs the submission is given; the same on every validator")
     args = ap.parse_args()
 
+    # Both or neither. A budget with no device count does not define an
+    # allocation, and running with no budget at all is only for a developer
+    # driving this file by hand — a round always passes both.
     if args.vram_gib > 0:
-        print(f"vram: {cap_vram(args.vram_gib)}", file=sys.stderr, flush=True)
+        if args.gpu_count < 1:
+            raise RuntimeError(
+                f"{RUNTIME_FAULT}: a VRAM budget was given with no device count. "
+                "The two together are the allocation; a total alone does not say "
+                "whether it is one card or four"
+            )
+        print(f"vram: {cap_vram(args.vram_gib, args.gpu_count)}", file=sys.stderr, flush=True)
     seed_everything(args.seed)
     model_dir = Path(args.model_dir)
     if args.mode == "count":

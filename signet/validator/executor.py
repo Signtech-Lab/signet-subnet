@@ -182,8 +182,13 @@ class SandboxConfig:
     #: Root holding provisioned runtimes, one directory per profile. ``None``
     #: means ``$SIGNET_RUNTIME_ROOT`` or ``~/.signet/runtimes``.
     runtime_root: Path | None = None
-    #: GPUs exposed to the sandbox. ``all`` mirrors reference hardware.
-    gpu_devices: str = "all"
+    #: Which GPUs to draw from — ``auto`` takes the first
+    #: ``constants.SUBMISSION_GPU_COUNT`` that exist, or name them
+    #: (``"2"``, ``"1,3"``) to pin a submission to particular cards. *How many*
+    #: is the protocol's and is not configurable here; a validator with spare
+    #: cards uses them by scoring several submissions at once, not by giving one
+    #: submission more than the network promised it.
+    gpu_devices: str = "auto"
     #: Ceiling on host memory, applied as RLIMIT_DATA. Chosen over RLIMIT_AS
     #: because CUDA reserves an enormous virtual address space that RLIMIT_AS
     #: refuses and RLIMIT_DATA does not; measured, not assumed.
@@ -230,18 +235,35 @@ def _gpu_binds(devices: str) -> list[str]:
 
     No device injection and no container hook: inside a user namespace the
     NVIDIA character devices are the host's, so binding them is the whole of it.
+
+    Exactly ``constants.SUBMISSION_GPU_COUNT`` devices are exposed, never "all".
+    The count is half the allocation — a model that loads in the budget on one
+    card may not load in the same total spread across two — so a host that chose
+    it would be scoring a different thing from the rest of the network. Which
+    cards is the operator's to pick; how many is not.
     """
-    if devices == "all":
-        nodes = sorted(glob.glob("/dev/nvidia[0-9]*"))
+    if devices == "auto":
+        candidates = sorted(glob.glob("/dev/nvidia[0-9]*"))
     else:
-        nodes = [f"/dev/nvidia{index.strip()}" for index in devices.split(",") if index.strip()]
-    present = [node for node in nodes if Path(node).exists()]
-    if not present:
+        candidates = [
+            f"/dev/nvidia{index.strip()}" for index in devices.split(",") if index.strip()
+        ]
+    present = [node for node in candidates if Path(node).exists()]
+    if len(present) < C.SUBMISSION_GPU_COUNT:
         raise SandboxUnavailable(
-            f"no NVIDIA devices for gpu_devices={devices!r}. A validator scores "
+            f"the protocol gives a submission {C.SUBMISSION_GPU_COUNT} GPU(s) and "
+            f"gpu_devices={devices!r} resolves to {len(present)}. A validator scores "
             "submissions on GPU; running them on CPU would time out every one of "
             "them and charge the miners for this host's missing hardware"
         )
+    if devices != "auto" and len(present) != C.SUBMISSION_GPU_COUNT:
+        raise SandboxUnavailable(
+            f"gpu_devices={devices!r} names {len(present)} devices, but the protocol "
+            f"gives a submission exactly {C.SUBMISSION_GPU_COUNT}. Name that many, or "
+            "use 'auto'"
+        )
+    # Deterministic and bounded: the first N that exist, in device order.
+    present = present[:C.SUBMISSION_GPU_COUNT]
     argv: list[str] = []
     for node in present + [n for n in _NVIDIA_CONTROL if Path(n).exists()]:
         argv += ["--dev-bind", node, node]
@@ -585,8 +607,13 @@ class SandboxExecutor:
             "--setenv", "SIGNET_SEED", str(seed),
             "--setenv", "SIGNET_ENTRY", entry,
             "--setenv", "SIGNET_MODEL", MODEL_MOUNT,
-            # Same ceiling on every validator, whatever card is underneath.
+            # The allocation, both halves. The runner refuses to start if the
+            # sandbox does not actually expose this many devices, or if any of
+            # them is smaller than the budget — a validator that cannot enforce
+            # the allocation abstains rather than scoring something nobody else
+            # can reproduce.
             "--setenv", "SIGNET_VRAM_GIB", str(C.SUBMISSION_VRAM_GIB),
+            "--setenv", "SIGNET_GPU_COUNT", str(C.SUBMISSION_GPU_COUNT),
         ]
         for src, dst in extra_mounts:
             sandbox += ["--ro-bind", str(Path(src).resolve()), dst]

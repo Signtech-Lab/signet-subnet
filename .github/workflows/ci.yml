@@ -56,7 +56,12 @@ jobs:
   # install, or an environment that installs and does not match its pin, and both
   # are checked here directly rather than through a third party.
   runtime-env:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest. The sandbox is built from unprivileged user
+    # namespaces, and what a host permits there is a property of the host, not of
+    # this repository — so the job that exercises it runs on a platform the
+    # design is verified on. `sandbox-portability` below reports what newer
+    # runners allow.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -127,4 +132,51 @@ jobs:
                   "except OSError:\n"
                   "    print('isolated: no network, no host filesystem')"]
           sys.exit(subprocess.run(argv).returncode)
+          PY
+
+  # What does a newer host actually permit? Reporting, not asserting: the
+  # sandbox's requirements are kernel and policy facts, and guessing at them in a
+  # comment is how a validator ends up abstaining every round for a reason nobody
+  # wrote down. This job never fails the build; it prints the evidence.
+  sandbox-portability:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
+      - name: What this host is, and what it permits
+        run: |
+          . /etc/os-release && echo "os: $PRETTY_NAME"
+          echo "bwrap: $(bwrap --version 2>&1)"
+          for key in kernel.unprivileged_userns_clone \
+                     kernel.apparmor_restrict_unprivileged_userns \
+                     user.max_user_namespaces; do
+            echo "$key = $(sysctl -n $key 2>&1)"
+          done
+          echo "apparmor profiles mentioning bwrap:"
+          sudo aa-status 2>/dev/null | grep -i bwrap || echo "  (none)"
+
+      - name: Which namespace operations work
+        run: |
+          probe() { printf '%-52s' "$1"; shift; if "$@" >/tmp/o 2>&1; then echo "OK"; else echo "FAILED: $(tail -1 /tmp/o)"; fi; }
+          probe "unshare --user --map-root-user" unshare --user --map-root-user true
+          probe "unshare --user (no mapping)" unshare --user true
+          probe "unshare --user --map-root-user --mount --net" unshare --user --map-root-user --mount --net true
+          probe "bwrap --unshare-all (brings loopback up)" bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev /usr/bin/env true
+          probe "bwrap --unshare-net only" bwrap --unshare-net --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev /usr/bin/env true
+          probe "bwrap, no net unshare" bwrap --unshare-user --unshare-ipc --unshare-pid --unshare-uts --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev /usr/bin/env true
+
+      - name: What the validator's own preflight says here
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from signet.validator.executor import SandboxExecutor, SandboxUnavailable
+          try:
+              SandboxExecutor()
+              print("preflight: PASSED — this host can isolate submissions")
+          except SandboxUnavailable as exc:
+              print(f"preflight: refused, loudly and with a reason —\n  {exc}")
           PY

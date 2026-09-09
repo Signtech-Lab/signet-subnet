@@ -74,8 +74,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Exactly what min_compute.yml asks a validator to install, so this job
+      # fails if that list is wrong.
       - name: The sandbox tools a validator needs
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap ffmpeg
 
       - name: Provision the runtime from its lock, then verify what installed
         run: |

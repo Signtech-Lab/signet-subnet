@@ -8,7 +8,8 @@ you control.
 What it cannot tell you is your real score. The network scores on private
 footage under conditions absent from every public corpus, and the number you get
 here on public data will be higher, probably much higher. What it *can* tell you
-is whether your output is well-formed, whether your pose layout is right, and (most usefully) what your grounding ratio looks like.
+is whether your output is well-formed and (most usefully) what your grounding
+ratio looks like.
 
 The grounding ratio is the one worth checking before you submit, because it is
 the only gate that can reject a model which otherwise scores well. If your ratio
@@ -34,7 +35,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from signet.common import constants as C  # noqa: E402
 from signet.common.schemas import ClipPrediction, SchemaError  # noqa: E402
-from signet.pose.layout import PoseLayoutError, validate_pose  # noqa: E402
 from signet.scoring.grounding import deranged_references, grounding_ratio  # noqa: E402
 from signet.scoring.metrics import normalise, score_all  # noqa: E402
 
@@ -68,11 +68,6 @@ def main() -> int:
             pred = ClipPrediction.parse_line(line)
         except SchemaError as exc:
             problems.append(f"line {lineno}: {exc.code} {exc.detail}")
-            continue
-        try:
-            validate_pose(pred.pose)
-        except PoseLayoutError as exc:
-            problems.append(f"{pred.clip_id}: R11 {exc}")
             continue
         predictions[pred.clip_id] = pred
 

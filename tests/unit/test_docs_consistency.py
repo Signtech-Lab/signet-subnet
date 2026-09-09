@@ -95,7 +95,8 @@ def test_no_document_still_advertises_a_parameter_cap():
         f"{path.name}:{i}"
         for path in DOCS
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if re.search(r"parameter cap|2B parameters|R04", line, re.I)
+        if re.search(r"parameter cap|2B parameters|R04|2 billion (?:total )?parameters"
+                      r"|cap(?:ped)? at \d+ ?(?:B|billion)", line, re.I)
     ]
     assert not offenders, f"docs still describe a parameter cap: {offenders}"
 

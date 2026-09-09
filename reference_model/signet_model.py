@@ -95,9 +95,9 @@ class Model:
         """
         import torch
 
-        from signet.pose.layout import SCORED_LANDMARKS
+        from signet.pose.layout import BODY_HAND_LANDMARKS
 
-        in_features = len(SCORED_LANDMARKS) * 2
+        in_features = len(BODY_HAND_LANDMARKS) * 2
         out_features = self._model.get_input_embeddings().weight.shape[1]
         layer = torch.nn.Linear(in_features, out_features)
 
@@ -131,9 +131,9 @@ class Model:
         slice, where framing is deliberately different.
         """
         from signet.pose.layout import (
+            BODY_HAND_LANDMARKS,
             POSE_LEFT_SHOULDER,
             POSE_RIGHT_SHOULDER,
-            SCORED_LANDMARKS,
             X,
             Y,
         )
@@ -143,7 +143,7 @@ class Model:
             idx = np.linspace(0, frames.shape[0] - 1, self.MAX_FRAMES).round().astype(int)
             frames = frames[idx]
 
-        joints = np.asarray(SCORED_LANDMARKS)
+        joints = np.asarray(BODY_HAND_LANDMARKS)
         xy = frames[:, joints][..., [X, Y]].astype(np.float32)
 
         left = frames[:, POSE_LEFT_SHOULDER, [X, Y]]

@@ -20,7 +20,7 @@
 # lock, and it is written that way rather than named for a guarantee it does
 # not provide.
 #
-# Separate from `docker/runtime/requirements.txt`. That file pins the runtime a
+# Separate from `runtime/<profile>/requirements.lock`. That file pins the runtime a
 # *submission* executes in, which is a network-wide contract pinned by image
 # digest in `constants.RUNTIME_PROFILES`; this one pins the host that *scores*
 # the output. They move independently and are allowed to differ.

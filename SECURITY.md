@@ -27,7 +27,7 @@ not this repository's, though we will help route them.
 
 ## Reporting
 
-Email **Signc000@outlook.com** with what you found, how to reproduce it, and
+Email **admin@signtech.ai** with what you found, how to reproduce it, and
 what it gets an attacker. Please do not open a public issue for anything in the
 categories above.
 

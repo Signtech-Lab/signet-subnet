@@ -73,14 +73,14 @@ POSE_LEFT_ELBOW, POSE_RIGHT_ELBOW = 13, 14
 POSE_LEFT_WRIST, POSE_RIGHT_WRIST = 15, 16
 POSE_LEFT_HIP, POSE_RIGHT_HIP = 23, 24
 
-#: Landmarks the pose metric scores over.
+#: The body and hand landmarks, without the face mesh.
 #:
-#: Face mesh is excluded. It is 468 of the 543 points, so including it would let
-#: a submission earn most of the pose score from facial geometry that barely
-#: moves, while the hands (where the lexical content of a sign lives) washed
-#: out at under 8% of the total. Body and hands only, which is also what the
-#: avatar product line needs to be accurate.
-SCORED_LANDMARKS: tuple[int, ...] = (
+#: Face mesh is 468 of the 543 points, so a model that weights landmarks evenly
+#: takes most of its signal from facial geometry that barely moves, while the
+#: hands, where the lexical content of a sign lives, wash out at under 8% of the
+#: total. The reference model reads this subset for that reason. Nothing is
+#: scored over it: the keypoint component was retired in spec 4.
+BODY_HAND_LANDMARKS: tuple[int, ...] = (
     tuple(range(POSE_SLICE.start, POSE_SLICE.stop))
     + tuple(range(LEFT_HAND_SLICE.start, LEFT_HAND_SLICE.stop))
     + tuple(range(RIGHT_HAND_SLICE.start, RIGHT_HAND_SLICE.stop))

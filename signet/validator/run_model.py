@@ -117,6 +117,23 @@ def cap_vram(budget_gib: float, expected_devices: int) -> str:
                 "validator whose cards are smaller than the budget gives every "
                 "submission less than the network promised; see min_compute.yml"
             )
+        # Size is not availability. A card big enough for the budget still cannot
+        # deliver it while another process holds part of it, and the submission
+        # would then OOM part-way through its own load(): which this validator
+        # scores as R03, the miner shipping a model that does not load, for
+        # memory the miner never had. Measured on a host running one other job:
+        # a 47 GiB card with 7 GiB taken reports 40.0 GiB free against a 40 GiB
+        # budget, so the very first submission to use what it was promised is
+        # rejected for it.
+        free = torch.cuda.mem_get_info(index)[0] / (1024 ** 3)
+        if free < budget_gib:
+            raise RuntimeError(
+                f"{RUNTIME_FAULT}: cuda:{index} has {total:.0f} GiB but only "
+                f"{free:.1f} GiB is free, and the budget is {budget_gib:.0f} GiB. "
+                f"Something else on this host is holding {total - free:.1f} GiB. "
+                "Scoring anyway would reject submissions for this validator's own "
+                "co-tenants; the card a validator scores on is not shared"
+            )
         torch.cuda.set_per_process_memory_fraction(budget_gib / total, index)
         reports.append(f"cuda:{index} {budget_gib:.0f}/{total:.0f} GiB")
     return "capped " + ", ".join(reports)

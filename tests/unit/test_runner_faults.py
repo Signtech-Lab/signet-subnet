@@ -17,6 +17,8 @@ from __future__ import annotations
 import builtins
 import os
 import stat
+import sys
+import types
 
 import pytest
 
@@ -117,3 +119,68 @@ class TestAMissingTorchIsNeverCountedAsZero:
         monkeypatch.setattr(builtins, "__import__", guarded)
         with pytest.raises(RuntimeError, match=rm.RUNTIME_FAULT):
             rm.torch_parameters()
+
+
+class TestTheBudgetMustBeFreeNotMerelyFit:
+    """A card large enough for the budget still cannot deliver it while another
+    process holds part of it. The submission then OOMs inside its own `load()`,
+    which the round scores as R03: the miner shipping a model that does not load,
+    for memory the miner never had.
+
+    Not hypothetical. Measured on a host running one other job: a 47.4 GiB card
+    with 7.4 GiB taken reports 40.0 GiB free against the 40 GiB budget, so the
+    first submission to use what the protocol promised it is rejected for it.
+    """
+
+    @pytest.fixture
+    def cuda(self, monkeypatch):
+        """A fake torch, so this runs on a host with no GPU and on one whose GPU
+        is busy: neither could exercise both branches otherwise."""
+        state = {"total": 47.4, "free": 47.0, "fractions": []}
+
+        class Properties:
+            def __init__(self, total):
+                self.total_memory = int(total * 1024 ** 3)
+
+        fake = types.ModuleType("torch")
+        fake.cuda = types.SimpleNamespace(
+            is_available=lambda: True,
+            device_count=lambda: 1,
+            get_device_properties=lambda i: Properties(state["total"]),
+            mem_get_info=lambda i: (int(state["free"] * 1024 ** 3),
+                                    int(state["total"] * 1024 ** 3)),
+            set_per_process_memory_fraction=lambda f, i: state["fractions"].append(f),
+        )
+        monkeypatch.setitem(sys.modules, "torch", fake)
+        return state
+
+    def test_a_card_with_the_budget_free_is_capped_and_runs(self, cuda):
+        report = rm.cap_vram(40, 1)
+        assert cuda["fractions"], "the cap was never applied"
+        assert "40" in report
+
+    def test_a_co_tenant_holding_part_of_the_card_is_the_hosts_fault(self, cuda):
+        """The number that matters: the card fits the budget, so the old check
+        passed, and only 40.0 GiB of it is free."""
+        cuda["free"] = 40.0 - 0.1
+        with pytest.raises(RuntimeError, match=rm.RUNTIME_FAULT) as caught:
+            rm.cap_vram(40, 1)
+        message = str(caught.value)
+        assert "free" in message
+        assert "co-tenant" in message
+
+    def test_it_refuses_before_capping_rather_than_after(self, cuda):
+        """Applying the fraction first would leave the process configured for a
+        budget the card cannot honour, and the failure would arrive later, inside
+        the submission, where it reads as the submission's."""
+        cuda["free"] = 1.0
+        with pytest.raises(RuntimeError, match=rm.RUNTIME_FAULT):
+            rm.cap_vram(40, 1)
+        assert cuda["fractions"] == []
+
+    def test_a_card_smaller_than_the_budget_is_still_refused(self, cuda):
+        """The check this one sits beside, kept honest: a small card fails on
+        size before free memory is ever consulted."""
+        cuda["total"], cuda["free"] = 24.0, 24.0
+        with pytest.raises(RuntimeError, match="cannot be enforced on it"):
+            rm.cap_vram(40, 1)

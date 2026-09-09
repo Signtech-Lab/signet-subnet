@@ -56,6 +56,17 @@ the second of which would re-mint every pass and invalidate the credential a
 miner was uploading with. Each of the six has a test that fails when the fallback
 is put back.
 
+**The VRAM budget was checked against the card's size, never against what was
+free.** A 47 GiB card fits a 40 GiB budget with the other 7 GiB held by another
+process, and the first submission to use what the protocol promised it OOMs
+part-way through its own `load()`: which the round scores as R03, the miner
+shipping a model that does not load, for memory the miner never had. Found on a
+host running one other job, where the card reported exactly 40.0 GiB free against
+the 40 GiB budget. `cap_vram` now checks free memory alongside size and raises
+the infrastructure fault before applying the cap, so the validator abstains
+instead of rejecting somebody. `docs/validator.md` says the card has to be free
+rather than merely large enough.
+
 **Two of four abstention paths left no record.** `docs/validator.md` says
 "publish the incident every time, including when the cause is embarrassing", and
 `publish_incident`'s own docstring says "written for every abstention". A chain

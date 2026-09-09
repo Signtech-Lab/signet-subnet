@@ -375,3 +375,34 @@ def test_no_document_still_scores_pose():
         if re.search(r"S_pose|pose component|pose score|scored at 0\.15", line, re.I)
     ]
     assert not offenders, f"docs still describe a pose component: {offenders}"
+
+
+def test_no_document_tells_anyone_to_run_a_bare_script():
+    """There is one entry point. A doc that says `python scripts/x.py` sends a
+    reader around the CLI to a path that only exists in a git checkout, which is
+    not how anyone who pip-installed the package has it."""
+    offenders = [
+        f"{path.name}:{i}"
+        for path in DOCS
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if re.search(r"python3?\s+(scripts|neurons)/\S+\.py", line)
+    ]
+    assert not offenders, f"docs invoke a script directly instead of the CLI: {offenders}"
+
+
+def test_every_cli_command_the_docs_mention_exists():
+    """A renamed subcommand that the docs still name is a command that fails in
+    front of the person following the instructions."""
+    from signet import cli
+
+    known = {
+        f"signet {group} {command.name}"
+        for group, (_summary, commands) in cli.GROUPS.items()
+        for command in commands
+    }
+    mentioned = set()
+    for path in DOCS:
+        mentioned.update(re.findall(r"signet (?:miner|validator|audit|owner) [a-z-]+",
+                                    path.read_text(encoding="utf-8")))
+    unknown = sorted(mentioned - known)
+    assert not unknown, f"docs name commands the CLI does not offer: {unknown}"

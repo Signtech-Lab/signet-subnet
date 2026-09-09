@@ -10,7 +10,7 @@ install-validator:  ## Everything a validator needs, including torch and MediaPi
 	python -m pip install -e ".[validator,dev]"
 
 runtime:  ## Provision the environment submissions execute in, then verify it
-	python scripts/provision_runtime.py
+	signet validator provision
 
 test:  ## Full suite
 	python -m pytest tests -q

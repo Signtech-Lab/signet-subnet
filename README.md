@@ -74,7 +74,7 @@ signet/
 neurons/       miner.py and validator.py entrypoints
 runtime/       the environments submissions execute in, pinned by lock digest
 reference_model/  a loader skeleton to fork; ships no weights
-docs/          architecture, miner, validator, scoring, design (the full design document)
+docs/          protocol, miner, validator, design
 ```
 
 The base install is three small packages. `common`, `scoring`, `holdout` and
@@ -90,7 +90,7 @@ layering is enforced by `tests/unit/test_layering.py`, not merely documented.
 
 ```bash
 pip install -e .
-python neurons/miner.py --manifest manifest.json \
+signet miner commit --manifest manifest.json \
     --manifest-uri https://models.signtech.ai/<hotkey>/asl/v1/manifest.json --dry-run
 ```
 
@@ -112,8 +112,8 @@ See [docs/miner.md](docs/miner.md).
 ```bash
 sudo apt install bubblewrap ffmpeg   # the sandbox; there is no container runtime
 pip install -e ".[validator]"
-make runtime                         # provision the environment submissions run in
-python neurons/validator.py --netuid <n> --once
+signet validator provision           # install the environment submissions run in
+signet validator run --netuid <n> --once
 ```
 
 A validator needs one GPU of 40 GiB or more per submission it scores at a time,
@@ -158,25 +158,34 @@ saturates in the studio condition and does not measure what the product needs.
 The canary slice is excluded: including it would let a strong in-domain model
 average away exactly the collapse the canary exists to detect.
 
-Full specification in [docs/scoring.md](docs/scoring.md). The complete architecture, market and economic design document (the basis of the whitepaper) is [docs/design.md](docs/design.md).
+Full specification in [docs/scoring.md](docs/protocol.md). The complete architecture, market and economic design document (the basis of the whitepaper) is [docs/design.md](docs/design.md).
 
 ---
 
-## Scripts
+## Commands
 
-| Script | For | Does |
+One entry point. `signet --help` lists them; each command's own options
+are on `signet <group> <command> --help`.
+
+| Command | For | Does |
 |---|---|---|
-| `scripts/provision_runtime.py` | validator | Provisions the environment submissions execute in, and verifies it against the pinned lock (`make runtime`) |
-| `scripts/fetch_models.sh` | miner | MediaPipe Holistic bundle, for running the reference model locally |
-| `scripts/build_corpus_index.py` | owner | Builds the held-out index from clips + a translations TSV, and reports whether the corpus can actually supply a legal round |
-| `scripts/local_eval.py` | miner | Runs the network's own scoring over clips you control: well-formedness and your grounding ratio |
+| `signet miner grant` | miner | Commit a request for upload access |
+| `signet miner fetch` | miner | Collect and decrypt the sealed grant |
+| `signet miner upload` | miner | Upload a model directory to the submission store |
+| `signet miner commit` | miner | Check a manifest and commit it on chain |
+| `signet miner eval` | miner | Score yourself on clips you control |
+| `signet validator run` | validator | Score rounds and set weights |
+| `signet validator provision` | validator | Install and verify the runtime submissions execute in |
+| `signet validator rehearse` | validator | Run a full round without touching the chain |
+| `signet validator corpus` | validator | Build the held-out index from clips and translations |
+| `signet audit verify` | audit | Check a round bundle follows from its own evidence |
+| `signet owner grants` | owner | Issue sealed, prefix-scoped upload grants |
+| `signet owner pool` | owner | Assemble a public-corpus pool for a rehearsal |
 
-`local_eval.py` is the one worth running before every commit. It cannot tell you
-your real score, because the network scores on private footage under harder
-conditions. It can tell you whether you would be **rejected**, which is the
-difference between placing badly and earning nothing.
-
----
+`signet miner eval` is the one worth running before every commit. It cannot
+tell you your real score, but it tells you whether your output is well-formed
+and what your grounding ratio looks like, which is the gate that rejects a
+model that otherwise scores well.
 
 ## Tests
 
@@ -211,7 +220,7 @@ Every round publishes a content-addressed audit bundle beside its record. Check
 one without a corpus, credentials, or any trust in the validator that wrote it:
 
 ```bash
-python3 scripts/verify_audit_bundle.py round_000004.bundle.json
+python3 signet audit verify round_000004.bundle.json
 ```
 
 It re-derives every composite score from its components, every emission weight

@@ -77,8 +77,10 @@ dev = [
 ]
 
 [project.scripts]
-signet-miner = "neurons.miner:main"
-signet-validator = "neurons.validator:main"
+# One front door. `signet --help` lists every command a miner, a validator or
+# the owner runs; each dispatches to the script that already does the work, so
+# there is one implementation rather than a wrapper that drifts from it.
+signet = "signet.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["signet*", "neurons*"]

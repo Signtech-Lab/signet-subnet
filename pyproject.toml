@@ -5,16 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "signet-subnet"
 version = "0.1.0"
-description = "Signet — the sign-language translation subnet on Bittensor. Miners submit frozen artifacts; validators execute them offline on private held-out footage and score the English they produce."
+description = "Signet: the sign-language translation subnet on Bittensor. Miners submit frozen artifacts; validators execute them offline on private held-out footage and score the English they produce."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
 authors = [{ name = "Signet Subnet" }]
 keywords = ["bittensor", "sign-language", "translation", "asl", "pose", "accessibility"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",

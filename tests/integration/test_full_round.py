@@ -2,7 +2,7 @@
 
 Two things are stubbed because they need external systems: artifact retrieval
 (network) and sandboxed execution (a GPU, kernel namespaces, and a model that
-takes minutes to load). Everything between them is the real pipeline — real
+takes minutes to load). Everything between them is the real pipeline: real
 staging, real gate ordering, real metrics over real strings, real derangement,
 real composite, real emission weights, real uid resolution and burn.
 
@@ -41,7 +41,7 @@ class FakeExecutor:
         self.verified: list[str] = []
         self.runs: list[str] = []
         #: Every runtime a run was handed, so a retry that resolves it
-        #: differently — or not at all — is visible.
+        #: differently (or not at all) is visible.
         self.runtimes: list[object] = []
         self.crashed_once: set[str] = set()
 
@@ -274,7 +274,7 @@ class TestLeadershipStability:
     def test_equal_challenger_does_not_take_the_lead(self, round_setup):
         # Two distinct models scoring within noise of each other: no significant
         # advantage, so the incumbent keeps the lead whichever sorts first.
-        # They must differ somewhere — byte-identical output is one model under
+        # They must differ somewhere: byte-identical output is one model under
         # two hotkeys, which the duplicate rule collapses.
         result, _ = run_round(round_setup, {"alpha": "perfect", "beta": "near_perfect"},
                               previous_leader="beta")
@@ -322,7 +322,8 @@ class TestExecutionRetry:
 
     def test_the_retry_runs_the_same_runtime_as_the_first_attempt(self, round_setup):
         """The bug this exists for: the retry passed a variable that no longer
-        existed, so the whole path raised `NameError` and surfaced as R13 —
+        existed, so the whole path raised `NameError` and surfaced as R13,
+
         charged to the miner, on a validator-side crash, with every test green
         because nothing ever made the first run fail."""
         _result, executor = run_round(round_setup, {"alice": "crashes_once"})

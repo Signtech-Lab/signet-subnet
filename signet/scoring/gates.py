@@ -8,8 +8,7 @@ so a miner learns exactly what to fix.
 They are ordered by cost, because evaluating them in the right order is what
 keeps a round affordable. Identity and integrity are decidable from the
 commitment and the manifest alone; structural gates need the loaded model;
-interface gates need the sandbox's output; and the behavioural gate — grounding
-— needs a full scored round. There is no reason to pull twelve gigabytes of
+interface gates need the sandbox's output; and the behavioural gate (grounding) needs a full scored round. There is no reason to pull twelve gigabytes of
 weights for a submission whose manifest declares three billion parameters.
 
 One distinction matters for fairness. Some failures indict the *validator's
@@ -43,12 +42,12 @@ def is_infrastructure_failure(verdict: GateVerdict | None) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Integrity gates — decidable from the manifest and fetched artifacts
+# Integrity gates: decidable from the manifest and fetched artifacts
 # ---------------------------------------------------------------------------
 
 
 def gate_weight_hashes(ok: bool, problems: list[str]) -> GateVerdict:
-    """R01 — every declared weight file matches its recomputed digest."""
+    """R01, every declared weight file matches its recomputed digest."""
     return gate(
         "weight_hashes", ok, "R01",
         "; ".join(problems[:3]) if problems else "",
@@ -56,12 +55,12 @@ def gate_weight_hashes(ok: bool, problems: list[str]) -> GateVerdict:
 
 
 def gate_weights_reachable(reachable: bool, detail: str = "") -> GateVerdict:
-    """R02 — the declared revision exists and is ungated."""
+    """R02, the declared revision exists and is ungated."""
     return gate("weights_reachable", reachable, "R02", detail)
 
 
 def gate_runtime_available(available: bool, detail: str = "") -> GateVerdict:
-    """R03 — the runtime the manifest asks for is one this validator can run.
+    """R03, the runtime the manifest asks for is one this validator can run.
 
     Decided from the manifest at admission: a profile this network does not
     offer is the submission's error. Failing to *pull* an offered runtime is
@@ -71,7 +70,7 @@ def gate_runtime_available(available: bool, detail: str = "") -> GateVerdict:
 
 
 def gate_model_loaded(loaded: bool, detail: str = "") -> GateVerdict:
-    """R03 — the declared entry point loaded in that runtime.
+    """R03, the declared entry point loaded in that runtime.
 
     A submission that cannot be instantiated has not been shown to fail
     anything else, so this is the gate that reports it, and it is the miner's:
@@ -81,17 +80,17 @@ def gate_model_loaded(loaded: bool, detail: str = "") -> GateVerdict:
 
 
 # ---------------------------------------------------------------------------
-# Structural gates — need the loaded model
+# Structural gates: need the loaded model
 # ---------------------------------------------------------------------------
 
 
 
 def gate_parameter_declaration(counted: int, declared: int) -> GateVerdict:
-    """R05 — the counted total agrees with what the manifest declared.
+    """R05, the counted total agrees with what the manifest declared.
 
     A tolerance is allowed because a miner is not expected to traverse
     identically to the validator. What this catches is a submission declaring a
-    small adapter while loading a large frozen base — a misdeclaration, not a
+    small adapter while loading a large frozen base: a misdeclaration, not a
     rounding difference.
     """
     if declared <= 0:
@@ -106,7 +105,7 @@ def gate_parameter_declaration(counted: int, declared: int) -> GateVerdict:
 
 
 def gate_determinism(identical: bool, detail: str = "") -> GateVerdict:
-    """R06 — two executions at the declared seed produce byte-identical output.
+    """R06, two executions at the declared seed produce byte-identical output.
 
     Run over a small fixture before the real held-out set, so a non-deterministic
     submission is rejected in seconds rather than after a full round of compute.
@@ -115,7 +114,7 @@ def gate_determinism(identical: bool, detail: str = "") -> GateVerdict:
 
 
 def gate_no_egress(attempted: bool, detail: str = "") -> GateVerdict:
-    """R07 — no network egress attempted during execution.
+    """R07, no network egress attempted during execution.
 
     The sandbox has no network interface at all, so this gate reports what the
     sandbox observed rather than granting permission. A submission that tries is
@@ -126,11 +125,11 @@ def gate_no_egress(attempted: bool, detail: str = "") -> GateVerdict:
 
 
 def gate_wallclock(compute_seconds: float, video_seconds: float) -> GateVerdict:
-    """R08 — compute stayed inside the budget per second of video.
+    """R08, compute stayed inside the budget per second of video.
 
     The model-load allowance is subtracted first. Loading weights is not
     per-second work, and the executor's kill deadline already grants the same
-    allowance — charging it here would reject a submission for a limit it was
+    allowance: charging it here would reject a submission for a limit it was
     never promised.
     """
     if video_seconds <= 0:
@@ -146,17 +145,17 @@ def gate_wallclock(compute_seconds: float, video_seconds: float) -> GateVerdict:
     )
 
 def gate_output_wellformed(ok: bool, detail: str = "") -> GateVerdict:
-    """R09 — output parses as JSONL, one object per line."""
+    """R09, output parses as JSONL, one object per line."""
     return gate("output_wellformed", ok, "R09", detail)
 
 
 def gate_fields_present(ok: bool, detail: str = "") -> GateVerdict:
-    """R10 — every line carries `clip_id` and `translation`. Pose is optional."""
+    """R10, every line carries `clip_id` and `translation`. Pose is optional."""
     return gate("fields_present", ok, "R10", detail)
 
 
 def gate_clip_coverage(n_in: int, n_out: int) -> GateVerdict:
-    """R12 — exactly one output line per input clip.
+    """R12, exactly one output line per input clip.
 
     Both directions matter. Missing lines mean the submission skipped clips it
     found hard, which would otherwise raise its average. Extra or duplicate lines
@@ -171,7 +170,7 @@ def gate_clip_coverage(n_in: int, n_out: int) -> GateVerdict:
 
 
 def gate_unique_submission(unique: bool, detail: str = "") -> GateVerdict:
-    """R15 — this model is not an earlier submission resubmitted.
+    """R15, this model is not an earlier submission resubmitted.
 
     Judged on behaviour: byte-identical translations across the round's clips.
     The earlier commitment keeps its rank, so copying a published model earns
@@ -181,7 +180,7 @@ def gate_unique_submission(unique: bool, detail: str = "") -> GateVerdict:
 
 
 def gate_sandbox_ran(ok: bool, detail: str = "") -> GateVerdict:
-    """R13 — the sandbox started and the submission exited cleanly.
+    """R13, the sandbox started and the submission exited cleanly.
 
     Classified as infrastructure: a crash may be the submission's fault or the
     host's, and the two are not distinguishable from outside. Rounds retry before
@@ -191,12 +190,12 @@ def gate_sandbox_ran(ok: bool, detail: str = "") -> GateVerdict:
 
 
 # ---------------------------------------------------------------------------
-# Behavioural gate — needs a scored round
+# Behavioural gate: needs a scored round
 # ---------------------------------------------------------------------------
 
 
 def gate_grounding(canary_ratio: float) -> GateVerdict:
-    """R14 — the canary grounding ratio clears the floor.
+    """R14, the canary grounding ratio clears the floor.
 
     The last gate evaluated and the only one that requires having scored the
     submission. It is what stands between the subnet and paying emissions to a

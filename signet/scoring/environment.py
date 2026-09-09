@@ -16,7 +16,7 @@ actually change a number:
 * **The metrics source itself** is hashed: settings live in that file, and a
   local edit is exactly the kind of drift this is meant to expose.
 * **torch, CUDA and the device** matter only for BLEURT, which is a neural
-  network — the one metric here that is not exact arithmetic. Its reproducibility
+  network: the one metric here that is not exact arithmetic. Its reproducibility
   is bounded rather than absolute; see ``docs/scoring.md``.
 
 Nothing here is consensus. It is evidence about consensus.
@@ -56,7 +56,7 @@ def _source_digest(*modules: str) -> str:
 
 
 def _torch_state() -> dict[str, Any]:
-    """Torch, CUDA and device — BLEURT's reproducibility surface."""
+    """Torch, CUDA and device, BLEURT's reproducibility surface."""
     try:
         import torch
     except ImportError:

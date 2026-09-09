@@ -1,8 +1,8 @@
 """Chain access.
 
 The subnet's on-chain surface is deliberately small: miners write one commitment,
-validators read all commitments and set weights. Everything else — manifests,
-weights, images, scoring records — lives off-chain, bound to the chain only by
+validators read all commitments and set weights. Everything else (manifests,
+weights, images, scoring records) lives off-chain, bound to the chain only by
 the digests inside those commitments.
 
 Written against the bittensor v11 SDK, which reads through *namespaces*
@@ -49,7 +49,7 @@ class SubmissionRecord:
     The hotkey travels with the payload because it is what binds a submission to
     an identity. A manifest declaring a different hotkey than the one that
     committed it is another miner's work, and the validator rejects it on that
-    basis — so the two must not be separated between reading and checking.
+    basis: so the two must not be separated between reading and checking.
     """
 
     hotkey: str
@@ -190,7 +190,7 @@ def write_commitment(subtensor, wallet, netuid: int, commitment: Commitment) -> 
     )
     try:
         result = subtensor.submit_call(call, wallet, signer="hotkey")
-    except Exception as exc:  # noqa: BLE001 — reported to the operator verbatim
+    except Exception as exc:  # noqa: BLE001, reported to the operator verbatim
         log.exception("set_commitment raised")
         return False, str(exc)
 
@@ -210,8 +210,7 @@ def submit_weights(
     """Submit a weight vector.
 
     The ``SetWeights`` intent conforms the vector to the subnet's own
-    hyperparameters — max-weight clipping, u16 quantisation, minimum weight count
-    — and chooses the plaintext or commit-reveal path from on-chain
+    hyperparameters (max-weight clipping, u16 quantisation, minimum weight count) and chooses the plaintext or commit-reveal path from on-chain
     configuration. None of that is decided here, which is the point: a validator
     that hard-coded one path would break the day the owner enabled the other.
 
@@ -290,7 +289,7 @@ def resolve_weight_vector(
         owner_uid = metagraph.owner_uid()
         if owner_uid is None:
             # A short vector would be renormalised by the chain across the paid
-            # miners — exactly the redistribution the emission design forbids —
+            # miners (exactly the redistribution the emission design forbids)
             # and inventing a burn target would hand the remainder to an
             # arbitrary neuron. Abstain instead; the caller sets no weights.
             log.error("owner hotkey not on metagraph; %.4f cannot be burned, abstaining", burn)

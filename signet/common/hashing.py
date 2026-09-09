@@ -4,7 +4,7 @@ Two things get hashed in this subnet and they are hashed differently on purpose.
 
 **Weight files** are hashed byte-for-byte with SHA-256, streamed, because the
 validator must confirm the artifact it downloaded is the artifact the miner
-committed to — and because a multi-gigabyte safetensors file cannot be held in
+committed to: and because a multi-gigabyte safetensors file cannot be held in
 memory to do it.
 
 **The manifest** is hashed over a canonical JSON serialisation, because the

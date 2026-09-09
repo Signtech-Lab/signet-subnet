@@ -2,8 +2,8 @@
 
 The package claims that a miner can build and commit a submission, and that
 anyone can re-score a published round, without installing torch, MediaPipe or
-OpenCV. That claim is load-bearing — it is why the base dependency set is three
-small packages instead of a multi-gigabyte tensor stack — and it decays silently
+OpenCV. That claim is load-bearing (it is why the base dependency set is three
+small packages instead of a multi-gigabyte tensor stack) and it decays silently
 the moment someone adds a convenient top-level import.
 
 So it is tested rather than documented. These modules must import with the heavy

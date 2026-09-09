@@ -7,7 +7,7 @@
 version: "0.1.0"
 
 miner:
-  # Nothing at scoring time — a miner serves nothing and is never queried.
+  # Nothing at scoring time: a miner serves nothing and is never queried.
   # These are the requirements to *commit*; training is your own problem and is
   # not bounded here.
   cpu:
@@ -36,7 +36,7 @@ validator:
     # Not a suggestion. `constants.SUBMISSION_VRAM_GIB` and
     # `constants.SUBMISSION_GPU_COUNT` together are the allocation every
     # submission is given, and both halves are consensus-critical. There is no
-    # parameter cap any more — this is the bound that replaced it.
+    # parameter cap any more: this is the bound that replaced it.
     #
     # Per submission, on ONE card. A card smaller than the budget cannot enforce
     # it; a submission spread over two cards is a different allocation at the
@@ -47,8 +47,7 @@ validator:
     devices_per_submission: 1
     recommended: "any 48 GB card (RTX 6000 Ada, L40S, A6000) or larger"
     note: >
-      Per concurrent submission. Extra cards raise a validator's throughput —
-      four cards score four submissions at once — which is what actually bounds
+      Per concurrent submission. Extra cards raise a validator's throughput (four cards score four submissions at once) which is what actually bounds
       a round; they do not raise what any one submission is given.
 
   network:

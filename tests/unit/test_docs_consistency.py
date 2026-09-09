@@ -2,7 +2,7 @@
 
 Every number in `docs/` and `README.md` is a rule a miner reads before spending
 a week of compute, or a validator reads before trusting a score. Prose drifts
-from code silently — nothing fails, the tests stay green, and the first person
+from code silently: nothing fails, the tests stay green, and the first person
 to notice is someone who was rejected for a threshold the docs never mentioned.
 
 So the thresholds are asserted here rather than reviewed by eye. A constant
@@ -41,7 +41,7 @@ def test_grounding_floor_is_the_one_the_gate_uses():
     """The floor decides who earns nothing; it cannot be approximately right."""
     quoted = set(
         numbers_after(r"G_canary\s*<\s*([0-9]+\.[0-9]+)")
-        + numbers_after(r"(?:falls below|floor|below)\s+([0-9]+\.[0-9]+)\s*(?:on chrF|×|x\b)")
+        + numbers_after(r"(?:falls below|floor|below)\s+([0-9]+\.[0-9]+)\s*(?:on chrF|x|x\b)")
     )
     assert quoted, "no document states the grounding floor in a recognisable form"
     assert quoted == {f"{C.MIN_CANARY_GROUNDING_RATIO}"}, (
@@ -53,14 +53,14 @@ def test_grounding_floor_is_the_one_the_gate_uses():
 def test_composite_formula_matches_the_weights():
     """S_total is written out in several documents. All of them must agree."""
     written = numbers_after(
-        r"S_total\s*=\s*([0-9.]+)\s*[×x·]\s*S_translation"
+        r"S_total\s*=\s*([0-9.]+)\s*[x]\s*S_translation"
     )
     assert written, "no document writes out the composite"
     assert set(written) == {f"{C.W_TRANSLATION:.2f}"}, (
         f"docs write S_translation weights {sorted(set(written))}, code uses {C.W_TRANSLATION}"
     )
     for weight, term in ((C.W_GENERALIZATION, "S_generalization"),):
-        quoted = set(numbers_after(rf"([0-9.]+)\s*[×x·]\s*{term}"))
+        quoted = set(numbers_after(rf"([0-9.]+)\s*[x]\s*{term}"))
         assert quoted == {f"{weight:.2f}"}, (
             f"docs write {term} weights {sorted(quoted)}, code uses {weight}"
         )
@@ -72,7 +72,7 @@ def test_translation_metric_weights_match():
         (C.W_CHRF, "chrF"),
         (C.W_BLEU, "BLEU"),
     ):
-        quoted = set(numbers_after(rf"([0-9]\.[0-9]+)\s*[×x·]?\s*{name}_?n?o?r?m?\b"))
+        quoted = set(numbers_after(rf"([0-9]\.[0-9]+)\s*[x]?\s*{name}_?n?o?r?m?\b"))
         assert f"{weight:.2f}" in quoted, (
             f"docs never write {name} at its weight {weight}; found {sorted(quoted)}"
         )
@@ -152,8 +152,8 @@ def test_no_document_still_describes_a_container_submission():
     miner to build something the network will not accept.
 
     Targets instructions, not the noun. Spec 6 removed the container from the
-    validator side too, and explaining what replaced it — and what got weaker in
-    the trade — requires naming the thing that is gone. A document that says an
+    validator side too, and explaining what replaced it (and what got weaker in
+    the trade) requires naming the thing that is gone. A document that says an
     image digest used to cover the whole userland is doing its job; one that tells
     a miner to build an image is the bug.
     """
@@ -173,7 +173,8 @@ def test_no_document_still_describes_a_container_submission():
 
 def test_no_document_tells_a_validator_to_pull_a_runtime_image():
     """Spec 6 replaced the image with a provisioned environment. An operator who
-    follows prose that says `docker pull` gets no runtime and no explanation —
+    follows prose that says `docker pull` gets no runtime and no explanation:
+
     and the constant they would be pulling by is a lock digest, which is not an
     image reference at all."""
     stale = re.compile(
@@ -267,7 +268,7 @@ def test_the_repository_ships_no_model_weights():
 
 
 def test_gitignore_refuses_weights_anywhere_in_the_tree():
-    """Not only absent — unable to be added by accident.
+    """Not only absent, unable to be added by accident.
 
     `git add -A` after a training run is the realistic way a checkpoint gets
     published, so the guarantee has to be an ignore rule rather than a habit.
@@ -287,7 +288,7 @@ def test_gitignore_refuses_weights_anywhere_in_the_tree():
 def test_no_document_sends_a_miner_to_hugging_face_to_publish():
     """Submissions live in the subnet's store; the schema rejects any other
     provider. Prose that says otherwise sends a miner to build something that is
-    rejected on arrival — which is what it did before this test existed.
+    rejected on arrival: which is what it did before this test existed.
 
     Hugging Face as a source of *base models* is fine and expected; this targets
     publishing a submission there.
@@ -332,7 +333,7 @@ def test_the_load_allowance_is_documented():
 
 def test_the_qualifying_score_floor_is_documented():
     """It decides whether a miner is paid at all, so the number has to be public."""
-    quoted = set(numbers_after(r"score floor of \*\*S_total ≥ ([0-9.]+)\*\*"))
+    quoted = set(numbers_after(r"score floor of \*\*S_total >= ([0-9.]+)\*\*"))
     assert quoted, "the qualifying score floor is named but its value is never given"
     assert quoted == {f"{C.QUALIFYING_SCORE_FLOOR}"}, (
         f"docs quote score floors {sorted(quoted)}, code uses {C.QUALIFYING_SCORE_FLOOR}"
@@ -352,7 +353,7 @@ def test_the_score_floor_is_documented_as_gating_both_phases():
 def test_no_document_promises_to_publish_translations():
     """Records carry per-clip scores, not translated text. A translation of a
     held-out clip approximates its reference, and the clips rotate back into the
-    pool — promising to publish them describes a corpus leak the code refuses."""
+    pool: promising to publish them describes a corpus leak the code refuses."""
     offenders = [
         f"{path.name}:{i}"
         for path in DOCS
@@ -365,7 +366,7 @@ def test_no_document_promises_to_publish_translations():
 def test_no_document_still_scores_pose():
     """Pose was removed from the composite. Prose that still promises a pose
     component tells a miner to ship a keypoint estimator for a score that no
-    longer exists — and to spend parameters from the cap doing it."""
+    longer exists: and to spend parameters from the cap doing it."""
     offenders = [
         f"{path.name}:{i}"
         for path in DOCS

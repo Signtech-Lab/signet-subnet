@@ -45,7 +45,7 @@ def compute_emissions(submissions: list[SubmissionScore]) -> dict[str, float]:
     Returns weights for every submission, including zeros, so the caller can set
     an explicit weight for each hotkey rather than relying on absence to mean
     zero. If nothing qualifies the result is all zeros, and the caller is
-    expected to burn rather than distribute — a round with no valid submission
+    expected to burn rather than distribute: a round with no valid submission
     should not pay anyone.
     """
     weights: dict[str, float] = {s.hotkey: 0.0 for s in submissions}

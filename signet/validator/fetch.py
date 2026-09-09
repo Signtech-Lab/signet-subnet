@@ -3,7 +3,7 @@
 Every declared file is read from the subnet's submission store and its SHA-256
 recomputed against the manifest. Weights and the loader code sit under the same
 key prefix and are hashed the same way, so neither can change without the
-manifest's digest exposing it — which is why the store needs no trust: it
+manifest's digest exposing it: which is why the store needs no trust: it
 supplies availability, and the chain supplies integrity.
 
 Everything is content-addressed on disk. Two submissions declaring the same
@@ -55,7 +55,7 @@ class ArtifactFetcher:
         # Keyed by provider, repo, revision *and the declared file set*. The
         # first three identify immutable content, but the whole directory is
         # mounted at /model and every model file under it is counted against
-        # the cap — so two submissions on the same revision declaring different
+        # the cap: so two submissions on the same revision declaring different
         # files must not share one directory, or the second is charged for the
         # first's weights.
         safe_repo = manifest.model.repo.replace("/", "__")
@@ -94,7 +94,7 @@ class ArtifactFetcher:
     def _is_complete(self, target: Path, manifest: Manifest) -> bool:
         """Whether the cache already holds every declared file.
 
-        Presence only — hashes are checked afterwards regardless, so a truncated
+        Presence only: hashes are checked afterwards regardless, so a truncated
         or tampered cache entry is caught by the same gate that catches a
         tampered download rather than by a separate code path.
         """
@@ -105,7 +105,7 @@ class ArtifactFetcher:
     def _download(self, manifest: Manifest, target: Path) -> None:
         """Fetch every declared file into ``target``.
 
-        Plain HTTPS from the subnet's public read base — no credentials, no SDK,
+        Plain HTTPS from the subnet's public read base: no credentials, no SDK,
         nothing a validator has to be granted. Integrity does not depend on the
         store: every file is hashed against the manifest immediately after, and
         the manifest's digest is on chain.
@@ -120,7 +120,7 @@ class ArtifactFetcher:
             destination = target / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             # A real User-Agent, because the store sits behind a proxy that
-            # refuses the default one — and a refusal there would otherwise
+            # refuses the default one: and a refusal there would otherwise
             # read as the miner having published nothing.
             request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
             try:
@@ -136,12 +136,12 @@ class ArtifactFetcher:
                     raise FetchError(
                         "R02", f"{name!r} is not published at {url}"
                     ) from exc
-                # Anything else — a proxy refusing us, the store erroring — is
+                # Anything else (a proxy refusing us, the store erroring) is
                 # about this validator's access, not the submission's contents.
                 raise RuntimeError(
                     f"cannot read {url}: HTTP {exc.code}"
                 ) from exc
             except urllib.error.URLError as exc:
-                # The store or this validator's network — not the miner.
+                # The store or this validator's network: not the miner.
                 raise RuntimeError(f"cannot reach {url}: {exc.reason}") from exc
 

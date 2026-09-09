@@ -19,7 +19,7 @@ Example::
 
 The manifest is fetched from ``uri``, its canonical digest recomputed, and
 compared against the committed digest. A mismatch means the miner moved the
-document after committing, and the submission is rejected — which is the whole
+document after committing, and the submission is rejected: which is the whole
 point of committing a digest rather than a URL.
 """
 

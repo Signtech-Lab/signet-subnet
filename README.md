@@ -1,12 +1,12 @@
 # Signet
 
-**The sign-language translation subnet.** Miners train American Sign Language →
+**The sign-language translation subnet.** Miners train American Sign Language ->
 English models and publish frozen artifacts. Validators execute those artifacts
-themselves — offline, with networking disabled, on private footage that has never
-been published — and score the English they produce.
+themselves (offline, with networking disabled, on private footage that has never
+been published) and score the English they produce.
 
 Miners serve nothing. There is no endpoint, no uptime component, and no latency
-in the score. A submission is a model — weights and the class that loads them —
+in the score. A submission is a model (weights and the class that loads them)
 and one digest on chain. The validator supplies the environment it runs in.
 
 ---
@@ -24,7 +24,7 @@ publishes. Three mechanisms do the work:
 
 **Frozen artifacts, executed by the validator.** Because the validator runs the
 model rather than querying it, memorisation is visible, scoring is reproducible,
-and proxying to a frontier API is impossible rather than discouraged — the
+and proxying to a frontier API is impossible rather than discouraged: the
 sandbox has no network interface.
 
 **The grounding ratio.** A model that ignores the video and emits fluent
@@ -62,7 +62,7 @@ docs/          architecture, miner, validator, scoring, design (the full design 
 
 The base install is three small packages. `common`, `scoring`, `holdout` and
 `miner` import no tensor, vision or video stack, so a miner can build and check
-a submission — and anyone can re-score a published round — without torch. That
+a submission (and anyone can re-score a published round) without torch. That
 layering is enforced by `tests/unit/test_layering.py`, not merely documented.
 
 ---
@@ -82,7 +82,8 @@ commitment payload. It costs a second; a rejected submission costs a round.
 
 There is nothing to build. Publish one repository holding your weights and a
 `signet_model.py` implementing `load()` and `translate()`; the validator runs it
-in the network's own runtime. Fork `reference_model/` for the contract —
+in the network's own runtime. Fork `reference_model/` for the contract:
+
 it is a loader skeleton, not a model. **This repository ships no weights.** You
 start from a public base model and train your own; see
 [docs/miner.md](docs/miner.md).
@@ -116,12 +117,12 @@ subnet's central claim to hold. See [docs/validator.md](docs/validator.md).
 | Manifest | One JSON document; its digest is what goes on chain |
 | Input | Raw `.mp4`, handed to `translate()` one clip at a time |
 | Output | English text per clip. Nothing else |
-| Budget | 40 GiB of VRAM on one GPU. Every miner starts from the same published base, so there is no parameter ceiling — what bounds a submission is fitting in the memory every validator provides |
-| Budget | ≤ 8 s compute per second of video, after a 900 s load allowance |
+| Budget | 40 GiB of VRAM on one GPU. Every miner starts from the same published base, so there is no parameter ceiling: what bounds a submission is fitting in the memory every validator provides |
+| Budget | <= 8 s compute per second of video, after a 900 s load allowance |
 | Network | None |
 
 Pose is optional and earns its component when present. What a model does
-internally — pose estimation, a video encoder, an LLM decoder — is unconstrained;
+internally (pose estimation, a video encoder, an LLM decoder) is unconstrained;
 the input is always raw video.
 
 ---
@@ -129,7 +130,7 @@ the input is always raw video.
 ## Scoring
 
 ```
-S_total = 0.70 × S_translation + 0.30 × S_generalization
+S_total = 0.70 x S_translation + 0.30 x S_generalization
 ```
 
 zeroed if the canary grounding ratio falls below the calibrated floor.
@@ -137,10 +138,10 @@ zeroed if the canary grounding ratio falls below the calibrated floor.
 `S_translation` is 0.50 BLEURT + 0.30 chrF + 0.20 BLEU over the studio,
 broadcast and conversational slices. BLEU carries the lowest weight because it
 saturates in the studio condition and does not measure what the product needs.
-The canary slice is excluded — including it would let a strong in-domain model
+The canary slice is excluded: including it would let a strong in-domain model
 average away exactly the collapse the canary exists to detect.
 
-Full specification in [docs/scoring.md](docs/scoring.md). The complete architecture, market and economic design document — the basis of the whitepaper — is [docs/design.md](docs/design.md).
+Full specification in [docs/scoring.md](docs/scoring.md). The complete architecture, market and economic design document (the basis of the whitepaper) is [docs/design.md](docs/design.md).
 
 ---
 
@@ -151,7 +152,7 @@ Full specification in [docs/scoring.md](docs/scoring.md). The complete architect
 | `scripts/provision_runtime.py` | validator | Provisions the environment submissions execute in, and verifies it against the pinned lock (`make runtime`) |
 | `scripts/fetch_models.sh` | miner | MediaPipe Holistic bundle, for running the reference model locally |
 | `scripts/build_corpus_index.py` | owner | Builds the held-out index from clips + a translations TSV, and reports whether the corpus can actually supply a legal round |
-| `scripts/local_eval.py` | miner | Runs the network's own scoring over clips you control — well-formedness and your grounding ratio |
+| `scripts/local_eval.py` | miner | Runs the network's own scoring over clips you control: well-formedness and your grounding ratio |
 
 `local_eval.py` is the one worth running before every commit. It cannot tell you
 your real score, because the network scores on private footage under harder
@@ -169,14 +170,14 @@ make test
 Three tiers beyond the unit tests, because the interesting properties are not
 arithmetic:
 
-- `tests/adversarial/` — one test per way a miner could earn emissions without
+- `tests/adversarial/`: one test per way a miner could earn emissions without
   building a better model, each asserting the mechanism that stops it. A failure
   here is an open exploit.
-- `tests/reproducibility/` — a round must replay identically months later. Clip
+- `tests/reproducibility/`: a round must replay identically months later. Clip
   draw, derangement, canonical digests and the bootstrap are all pinned.
-- `tests/unit/test_layering.py` — the dependency layering above, enforced by
+- `tests/unit/test_layering.py`: the dependency layering above, enforced by
   making torch, MediaPipe and numpy unimportable.
-- `tests/unit/test_docs_consistency.py` — every threshold quoted in prose is
+- `tests/unit/test_docs_consistency.py`: every threshold quoted in prose is
   asserted against `constants.py`. A miner reads the docs before spending a week
   of compute; prose that has drifted from the code is a wrong rule, not a typo.
 
@@ -212,7 +213,7 @@ with every submission, and a validator running one spec rejects manifests built
 for another. Breaking changes and the reasoning behind them are in
 [CHANGELOG.md](CHANGELOG.md).
 
-The sandbox is the trust boundary — validators execute anonymous code on their
+The sandbox is the trust boundary: validators execute anonymous code on their
 own hardware. Report anything that escapes it, or that earns a score it did not
 earn, per [SECURITY.md](SECURITY.md) rather than in a public issue.
 
@@ -223,8 +224,3 @@ validator, responding to an incident, and publishing a runtime.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records what the runtime
 redistributes and under which terms.
 
----
-
-## License
-
-MIT.

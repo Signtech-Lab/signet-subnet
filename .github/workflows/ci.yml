@@ -46,7 +46,7 @@ jobs:
 
   # The environment every submission executes in has to provision from this
   # tree, verify against the digest the constants pin, and actually run the
-  # runner with no network — or a network upgrade discovers otherwise at the
+  # runner with no network: or a network upgrade discovers otherwise at the
   # worst possible moment.
   #
   # This replaces the old `runtime-image` and `runtime-digest` jobs. Those built
@@ -58,7 +58,7 @@ jobs:
   runtime-env:
     # Pinned, not ubuntu-latest. The sandbox is built from unprivileged user
     # namespaces, and what a host permits there is a property of the host, not of
-    # this repository — so the job that exercises it runs on a platform the
+    # this repository: so the job that exercises it runs on a platform the
     # design is verified on. `sandbox-portability` below reports what newer
     # runners allow.
     runs-on: ubuntu-22.04
@@ -92,7 +92,7 @@ jobs:
 
       # The real executor, not a hand-written bwrap line. An earlier version of
       # this job wrote its own invocation, so it could pass while the validator
-      # failed — and it did: it missed that a virtual environment's interpreter
+      # failed: and it did: it missed that a virtual environment's interpreter
       # and standard library live outside /usr when the runtime was provisioned
       # from a hosted tool cache, which is exactly this runner. Driving the
       # executor means CI cannot diverge from what a round does.
@@ -102,7 +102,7 @@ jobs:
       # refuses to start when it cannot enforce the 40 GiB single-device budget,
       # because a host that scores without the budget applied produces numbers no
       # other validator can reproduce. What this asserts is that the refusal
-      # happens *and* is classified as the host's fault — the thing that must
+      # happens *and* is classified as the host's fault: the thing that must
       # never happen is a miner being rejected for this validator's hardware.
       #
       # The translating path needs a GPU and is exercised on real hardware, not
@@ -141,7 +141,7 @@ jobs:
           # The sandbox itself: built by the executor's own argv, so the mounts,
           # the read-only remounts, the namespaces and the sized scratch are
           # exactly a round's. Only the program at the end is ours, and it needs
-          # no GPU — reaching it proves the root, the runtime bind, the
+          # no GPU: reaching it proves the root, the runtime bind, the
           # interpreter and the package path all resolved.
           argv = sandbox._argv(
               runtime, work / "model", work / "probe-out", seed=42,
@@ -229,7 +229,7 @@ jobs:
           from signet.validator.executor import SandboxExecutor, SandboxUnavailable
           try:
               SandboxExecutor()
-              print("preflight: PASSED — this host can isolate submissions")
+              print("preflight: PASSED (this host can isolate submissions")
           except SandboxUnavailable as exc:
-              print(f"preflight: refused, loudly and with a reason —\n  {exc}")
+              print(f"preflight: refused, loudly and with a reason)\n  {exc}")
           PY

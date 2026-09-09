@@ -31,7 +31,7 @@ log = logging.getLogger("signet.miner")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Signet miner — commit a submission")
+    parser = argparse.ArgumentParser(description="Signet miner, commit a submission")
     add_arguments(parser)
     parser.add_argument("--manifest", type=Path, required=True,
                         help="path to the manifest JSON to commit")
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         # These are exactly the checks the validator will run. Committing anyway
         # spends a round to learn something knowable now.
         for problem in problems:
-            log.error("would be rejected — %s", problem)
+            log.error("would be rejected, %s", problem)
         return 1
 
     commitment = build_commitment(manifest, args.manifest_uri)

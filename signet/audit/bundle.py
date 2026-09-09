@@ -6,15 +6,15 @@ file asserting some numbers, published by the party those numbers benefit or
 indict, describing work done against data nobody else can see.
 
 An audit bundle turns that assertion into something falsifiable. It is
-content-addressed — every field feeds one root digest, so any edit changes the
-root — and the root is meant to be committed on chain, which timestamps it and
+content-addressed (every field feeds one root digest, so any edit changes the
+root) and the root is meant to be committed on chain, which timestamps it and
 binds it to the validator's identity using the mechanism the subnet already has.
 No new signing key, and unlike a signature, a commitment cannot be quietly
 re-issued for a different bundle later.
 
 **What a verifier can establish without any cooperation:**
 
-* The bundle is internally consistent — every composite score follows from its
+* The bundle is internally consistent: every composite score follows from its
   own published components, every emission weight follows from the published
   scores, every rejection follows from the published gates. This is the check
   that catches a validator whose arithmetic favours someone.
@@ -26,7 +26,7 @@ re-issued for a different bundle later.
 
 **What needs the corpus, and how the bundle handles that:**
 
-The references cannot be published — the clips rotate back into the pool, and
+The references cannot be published: the clips rotate back into the pool, and
 disclosing them ends their usefulness. So the bundle carries a *Merkle root*
 over the round's references instead. That fixes them at round freeze without
 revealing them. When a clip later rotates out and is disclosed, an inclusion
@@ -117,7 +117,7 @@ def build(record: dict[str, Any], references: dict[str, str] | None = None,
     """Assemble a bundle from a published round record.
 
     The commitment normally comes from the record, where the round put it at
-    draw time — before any submission ran, which is what makes it evidence.
+    draw time: before any submission ran, which is what makes it evidence.
     ``references`` is accepted only for re-deriving a bundle from an older
     record that predates the field, and a record carrying both must agree:
     committing to a different reference set after the fact is the exact move
@@ -217,7 +217,7 @@ def verify(bundle: dict[str, Any]) -> list[str]:
     This re-derives rather than re-reads: composite scores from their
     components, emissions from the scores, rejection from the gates. A validator
     who published numbers that do not follow from their own evidence fails here,
-    which is the point — nothing else in the subnet can catch that.
+    which is the point: nothing else in the subnet can catch that.
     """
     problems: list[str] = []
 

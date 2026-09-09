@@ -3,14 +3,14 @@
 This file inherits a threat from the one it replaces. Under Docker the danger was
 the *build context*: the runtime image was built with the repository root as its
 context, `state/` sits in that root holding the private clips and
-`translations.tsv` — the certified references — and anything in the context could
+`translations.tsv` (the certified references) and anything in the context could
 be COPYed into a layer of a publicly pulled image. A `.dockerignore` allowlist
 stood between the corpus and the registry.
 
 Spec 6 removed the container, and with it that surface. The danger did not go
 away, it moved: the sandbox is now assembled from host bind mounts, and one
 `--ro-bind / /` would hand a submission the corpus directly. That is worse than
-the old leak — not a published artefact someone has to notice, but a model that
+the old leak: not a published artefact someone has to notice, but a model that
 reads the references and scores perfectly while every gate passes.
 
 So these tests are the same tests in a new place: the mount set is an allowlist,
@@ -18,7 +18,7 @@ nothing re-admits the host, and the isolation flags that carry the published
 guarantees are actually on the command line.
 
 Structural and offline. They construct the argv rather than running it, so they
-check the contract on any machine — no GPU, no kernel namespaces, no root. The
+check the contract on any machine: no GPU, no kernel namespaces, no root. The
 live counterpart that actually executes a submission is in
 `tests/integration/`.
 """
@@ -94,7 +94,7 @@ def test_only_public_code_is_bound_out_of_the_repository(argv, tmp_path):
 
     Two things from the tree are deliberately bound, and both are code the world
     can already read: the runner, and the `signet` package a submission imports.
-    Anything else from the repository is a leak — `state/` most of all, and this
+    Anything else from the repository is a leak: `state/` most of all, and this
     is the test that would catch a bind added for convenience.
     """
     allowed = (
@@ -159,7 +159,7 @@ def test_networking_is_unshared(argv):
     The network namespace comes from the launcher rather than from bwrap, and the
     distinction is not cosmetic: bwrap brings loopback *up* when it unshares the
     network, which needs CAP_NET_ADMIN in the namespace, and a host with
-    `apparmor_restrict_unprivileged_userns=1` — the Ubuntu 24.04 default — refuses
+    `apparmor_restrict_unprivileged_userns=1` (the Ubuntu 24.04 default) refuses
     it. `unshare --net` needs no capability and leaves loopback down, which is
     what we want anyway. Either way the namespace has no interface to route on.
     """
@@ -185,7 +185,7 @@ def test_the_validators_environment_does_not_cross_into_the_sandbox(argv):
 
 def test_capabilities_are_dropped(argv):
     """The sandbox runs as the mapped root of a user namespace, so without this
-    it holds every capability *within* that namespace — measured as CapEff
+    it holds every capability *within* that namespace, measured as CapEff
     000001ffffffffff. Those are not privileges over the host, but CAP_SYS_ADMIN
     inside the namespace lets a submission mount over its own paths and CAP_MKNOD
     lets it make device nodes. The container dropped them; so does this."""
@@ -195,7 +195,7 @@ def test_capabilities_are_dropped(argv):
 
 def test_the_sandbox_root_is_read_only(argv):
     """`/` is an unsized tmpfs bubblewrap creates. Left writable, a submission
-    fills it until the host runs out of memory — the same denial of service the
+    fills it until the host runs out of memory: the same denial of service the
     size-capped scratch prevents, through the door beside it.
 
     The remount must come after every bind, because creating a mountpoint writes
@@ -214,7 +214,7 @@ def test_the_sandbox_root_is_read_only(argv):
 
 def test_etc_is_a_read_only_mount_not_a_writable_directory(argv):
     """Bubblewrap creates the parent of a bind as a writable tmpfs directory. A
-    writable /etc takes an ld.so.preload — not an escape, since a submission runs
+    writable /etc takes an ld.so.preload: not an escape, since a submission runs
     its own code anyway, but `--read-only` covered it before spec 6."""
     binds = {destination for _kind, _source, destination in _binds(argv)}
     assert "/etc" in binds, "/etc is a writable directory rather than a read-only mount"
@@ -279,7 +279,7 @@ def test_every_path_inside_the_sandbox_is_fixed(argv):
 #
 # Both of these were missing from the first working sandbox, and neither showed
 # up in a unit test or a synthetic model. They were found by running the
-# reference model — 2.3 GB, MediaPipe in the loop — and they are pinned here so
+# reference model (2.3 GB, MediaPipe in the loop) and they are pinned here so
 # the next person does not have to find them the same way.
 # ---------------------------------------------------------------------------
 
@@ -287,7 +287,7 @@ def test_the_subnet_package_is_importable_inside_the_sandbox(argv):
     """Part of the submission contract: a model imports the keypoint layout and
     the shared extractor instead of vendoring them. The reference model does
     exactly this, and without the bind it fails with `ModuleNotFoundError: No
-    module named 'signet'` — which reads like the miner's packaging error."""
+    module named 'signet'`, which reads like the miner's packaging error."""
     binds = {destination: source for _kind, source, destination in _binds(argv)}
     assert ex.PACKAGE_MOUNT in binds, (
         "the code directory is not bound; a submission cannot import signet"
@@ -333,7 +333,7 @@ def test_a_host_with_no_gpu_refuses_to_run_submissions(monkeypatch):
 
 def test_the_sandbox_exposes_exactly_the_protocol_device_count(monkeypatch):
     """The count is half the allocation. A validator that exposed every card it
-    owned would give a submission several times what the network promised — which
+    owned would give a submission several times what the network promised: which
     is what happened before spec 7: 189 GiB against a declared 80, because the
     cap read device 0 and the budget exceeded it, so nothing was capped at all.
     """
@@ -388,7 +388,7 @@ def test_the_gpu_binds_include_the_control_nodes(monkeypatch, tmp_path):
 
 def test_nothing_in_the_package_shells_out_to_a_container_runtime():
     """The sandbox is built from namespaces. A stray `docker run` would work on
-    a developer's machine and fail on a validator that never installed it — and
+    a developer's machine and fail on a validator that never installed it: and
     it would fail as an abstention, which is quiet."""
     offenders = []
     for path in sorted((ROOT / "signet").rglob("*.py")) + sorted((ROOT / "neurons").rglob("*.py")):

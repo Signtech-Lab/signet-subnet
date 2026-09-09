@@ -1,8 +1,8 @@
 """The grounding ratio, and the derangement it is measured against.
 
 A model that never looks at the video can still score well. Sign-language
-corpora are dense with shared scaffolding — instructional footage is full of
-constructions like "so you're going to want to" — and a language model that has
+corpora are dense with shared scaffolding (instructional footage is full of
+constructions like "so you're going to want to") and a language model that has
 learned the register collects n-gram precision on every clip without watching
 any of them. No translation metric distinguishes that model from one that is
 actually translating, because both produce fluent, plausible, in-domain English.

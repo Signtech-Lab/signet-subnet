@@ -11,7 +11,7 @@ runs last because it is the only one that needs a fully scored round.
 
 The pipeline is written to be re-runnable. Given the same round id, the same
 corpus and the same commitments, it draws the same clips, deranges the same way
-and produces the same scores — which is what makes a dispute settleable by
+and produces the same scores: which is what makes a dispute settleable by
 re-execution rather than by argument.
 """
 
@@ -117,7 +117,7 @@ def score_predictions(
     Hypotheses are assembled in the draw's clip order, and a clip the submission
     omitted contributes an empty hypothesis rather than being dropped. Dropping
     it would let a submission raise its average by declining the clips it finds
-    hard — the clip-coverage gate already rejects that, but scoring must not
+    hard: the clip-coverage gate already rejects that, but scoring must not
     depend on a gate elsewhere having fired.
     """
     from signet.scoring.metrics import score_all
@@ -174,7 +174,7 @@ class RoundRunner:
         """Note what this host's copy of a runtime profile actually contains.
 
         Best effort by design: a digest that could not be computed must not void
-        a round that ran fine. It is recorded evidence, not a gate — the gate is
+        a round that ran fine. It is recorded evidence, not a gate: the gate is
         ``ensure_runtime``, which already refused anything that did not verify.
         """
         if profile in self._runtimes:
@@ -193,7 +193,7 @@ class RoundRunner:
 
         The corpus holds every clip the subnet owns; a round scores 300 of them.
         The sandbox is given a directory containing exactly those, and nothing
-        else — it must not be able to enumerate the rest of the corpus, and it
+        else: it must not be able to enumerate the rest of the corpus, and it
         must not be handed clips it will not be scored on.
 
         Hard-linked where the filesystem allows it, copied otherwise. A round's
@@ -290,8 +290,8 @@ class RoundRunner:
                     rejection_detail=f"validator error: {type(exc).__name__}: {exc}",
                 )
             result.scores.append(score)
-            # A failure that indicts this validator — its runtime, its disk, its
-            # own exceptions — must not be charged to the miner. Emissions
+            # A failure that indicts this validator: its runtime, its disk, its
+            # own exceptions: must not be charged to the miner. Emissions
             # exclude every rejected submission, so publishing R13 against one
             # would take a round's pay for an operator's bad night. The round
             # abstains instead and sets no weights.
@@ -336,7 +336,7 @@ class RoundRunner:
 
         Only scored submissions are compared. Including rejected ones would let
         a miner get a rival rejected by submitting a deliberately broken clone
-        of them — the clone earns nothing either way, so there is nothing to
+        of them: the clone earns nothing either way, so there is nothing to
         gain by considering it here.
         """
         scored = [s for s in result.scores if not s.rejected]

@@ -15,7 +15,7 @@ A model that memorised the held-out set and a model that is strong but phrases
 things in a different idiom both show a depressed canary-to-main ratio. They are
 different failures. The memorised one also collapses its grounding ratio,
 because an unseen clip returns nothing from the lookup and it falls back on its
-language prior — the gate catches it. The broadly-trained one keeps its grounding
+language prior: the gate catches it. The broadly-trained one keeps its grounding
 ratio while its canary ratio falls, and zeroing it would drive off exactly the
 miners this subnet exists to attract. Grounding identifies fraud; generalization
 prices domain fit.

@@ -1,7 +1,7 @@
 """The environment every submission executes in must be real, pinned and complete.
 
 This file exists because of a specific near-miss. `RUNTIME_PROFILES` shipped for
-weeks holding `sha256:` followed by sixty-four zeros — a placeholder nobody
+weeks holding `sha256:` followed by sixty-four zeros, a placeholder nobody
 noticed, because every rehearsal pointed at a locally built image and never
 exercised the constant. On mainnet that digest would have failed for every
 submission in every round.
@@ -13,7 +13,7 @@ tests make it loud instead.
 
 Spec 6 replaced the image with a provisioned Python environment, so the pin is
 now the SHA-256 of a dependency lock rather than an image digest. The class of
-bug is unchanged — a pin that reads as real and names nothing — and so are these
+bug is unchanged (a pin that reads as real and names nothing) and so are these
 tests. Everything here is offline and structural: whether a host has actually
 provisioned the environment is a local fact, checked by
 `scripts/provision_runtime.py --check`.
@@ -53,7 +53,7 @@ def test_every_pin_matches_the_lock_in_this_checkout():
 
     A pulled digest either resolved or did not; there was nothing on disk to
     disagree with it. A lock file can drift from the constant that pins it, and
-    then a validator provisions an environment the network never agreed to — so
+    then a validator provisions an environment the network never agreed to: so
     the two are compared here rather than at the moment a round depends on it.
     """
     for profile, digest in C.RUNTIME_PROFILES.items():
@@ -62,8 +62,8 @@ def test_every_pin_matches_the_lock_in_this_checkout():
             f"runtime/{profile}/requirements.lock"
         )
         assert runtime_env.lock_digest(profile) == digest, (
-            f"profile {profile!r}: constants pin {digest[:12]}… but the lock file "
-            f"hashes to {runtime_env.lock_digest(profile)[:12]}…"
+            f"profile {profile!r}: constants pin {digest[:12]}... but the lock file "
+            f"hashes to {runtime_env.lock_digest(profile)[:12]}..."
         )
 
 

@@ -3,7 +3,7 @@
 The held-out references are the subnet's core asset: publishing them ends their
 usefulness, because the next round's clips are drawn from the same pool. But a
 scoring record that cannot show what it scored against is not evidence of
-anything — a validator could decide the references after seeing the outputs and
+anything: a validator could decide the references after seeing the outputs and
 nobody could tell.
 
 A Merkle root resolves that. The root is published at round freeze; it fixes

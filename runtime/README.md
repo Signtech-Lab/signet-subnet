@@ -1,7 +1,7 @@
 # Runtime environments
 
 One directory per runtime profile. A profile is the environment every submission
-that names it executes in — the validator provisions it, binds it read-only into
+that names it executes in: the validator provisions it, binds it read-only into
 the sandbox, and runs its interpreter. A miner names a profile and contributes
 nothing to it.
 
@@ -27,13 +27,13 @@ so it takes a **new profile name**, never an edit in place. See
 ## What this pins, and what it does not
 
 The lock covers every Python package and the interpreter's minor version. It
-does not cover the C libraries underneath — libc, ffmpeg, the NVIDIA driver — so
+does not cover the C libraries underneath (libc, ffmpeg, the NVIDIA driver) so
 two validators on the same lock and different distributions run the same
 libraries on different foundations. Through spec 5 a container image digest
 covered the whole userland; this does not, and the difference is real.
 
 What stands in its place: the check runs against the installed environment, so
 drift after provisioning is caught, and the environment digest is recorded in
-every round record — so two validators that disagree about a submission can be
+every round record, so two validators that disagree about a submission can be
 shown to have disagreed about their environments, from the published record
 alone, months later.

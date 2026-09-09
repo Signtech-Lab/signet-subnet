@@ -2,7 +2,7 @@
 
 `constraints.txt` pins the versions that decide numbers and is applied to any
 install. `requirements-validator.lock` freezes the whole environment those sat
-in. Keeping both is deliberate — they answer different questions — but it
+in. Keeping both is deliberate (they answer different questions) but it
 creates the obvious failure: someone upgrades one and not the other, and a
 validator installing from the lock scores differently from CI installing under
 the constraints, with nothing anywhere saying so.

@@ -10,7 +10,7 @@ dist/
 htmlcov/
 
 # Validator state. The held-out corpus is the subnet's core asset and must
-# never reach a public repository — not the clips, not the references, not the
+# never reach a public repository: not the clips, not the references, not the
 # rotation history that reveals which clips were drawn when.
 state/
 !state/.gitkeep

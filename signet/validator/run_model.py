@@ -1,7 +1,7 @@
 """The validator's own runner, executed inside the sandbox.
 
 A submission is a model, not a program: the miner publishes weights and a class
-that loads them, and this file — which the miner never sees and cannot change —
+that loads them, and this file (which the miner never sees and cannot change)
 is what actually runs. The validator mounts it read-only into a runtime image it
 built itself, so every submission in every round is driven by identical code.
 
@@ -9,7 +9,7 @@ What it does, in the two modes a round needs:
 
 ``--mode count``      load the model and count what it loaded, by traversal,
                       to check it against the declaration. Nothing is
-                      translated, and size is not a limit — the VRAM budget is.
+                      translated, and size is not a limit: the VRAM budget is.
 ``--mode translate``  load the model once, then hand it clip paths one at a
                       time and write one JSONL line per clip.
 
@@ -22,7 +22,7 @@ The model contract is one class with two methods::
 
 ``translate`` returns the English: a string, or a dict carrying
 ``translation``. Nothing else is read. A model that works internally on
-keypoints is free to — several competitive architectures do — but the validator
+keypoints is free to (several competitive architectures do) but the validator
 neither receives them nor scores them.
 
 A clip that raises is recorded with an empty translation and the reason, not
@@ -74,7 +74,7 @@ def cap_vram(budget_gib: float, expected_devices: int) -> str:
     Every failure here raises rather than returning a note, and that is the point
     of this version. The previous one read ``get_device_properties(0)``, capped
     device 0 only, and returned ``"budget 80 GiB >= device 47 GiB; no cap
-    applied"`` when the budget exceeded the card — so on a four-card host a
+    applied"`` when the budget exceeded the card: so on a four-card host a
     submission was handed 189 GiB against a declared 80, and on an 80 GiB card it
     was handed exactly 80. Measured, not theorised: with the budget set to 1 GiB,
     ``cuda:0`` refused a 2 GiB allocation and ``cuda:1``, ``cuda:2`` and
@@ -125,7 +125,7 @@ def seed_everything(seed: int) -> None:
     struggle to reproduce.
     """
     random.seed(seed)
-    # Not set here — it cannot be. Python fixes string hashing from
+    # Not set here: it cannot be. Python fixes string hashing from
     # PYTHONHASHSEED at interpreter startup, so assigning it now would change
     # nothing in this process while reading exactly like a guarantee. It is set
     # by the sandbox before this interpreter starts; all this can do is confirm
@@ -133,7 +133,7 @@ def seed_everything(seed: int) -> None:
     #
     # It matters: unseeded string hashing reorders every set and dict iteration
     # between two runs, which is enough to fail the determinism fixture on a
-    # model that is perfectly deterministic — and that rejection lands on the
+    # model that is perfectly deterministic: and that rejection lands on the
     # miner.
     actual = os.environ.get("PYTHONHASHSEED")
     if actual != str(seed):
@@ -165,7 +165,7 @@ def load_model(model_dir: Path, entry: str, seed: int, device: str):
 
     The model directory goes on the *end* of ``sys.path``: a submission may
     ship any file it likes, and appending means a file named after a runtime
-    module — ``onnx.py``, ``torch.py`` — cannot be imported in place of the
+    module (``onnx.py``, ``torch.py``) cannot be imported in place of the
     real one. The modules this runner itself needs are imported at module
     scope above for the same reason.
     """
@@ -198,7 +198,7 @@ def torch_parameters() -> int:
     except ImportError as exc:
         # Returning 0 here would be a silent catastrophe: the count feeds R05,
         # so every submission would read as declaring far more than it loads and
-        # be rejected for a parameter misdeclaration — because the *validator's*
+        # be rejected for a parameter misdeclaration: because the *validator's*
         # runtime lost torch. The runtime pins it, so this cannot happen without
         # something being badly wrong, and it says so instead of guessing.
         raise RuntimeError(
@@ -226,7 +226,7 @@ def _onnx_parameters(path: Path) -> tuple[int, bool]:
 
     Read exactly from the initializers when ``onnx`` is available. Without it
     the size is divided by a float32 element, which *understates* a float16
-    graph twofold — so the estimate is reported rather than passed off as a
+    graph twofold: so the estimate is reported rather than passed off as a
     count.
     """
     if onnx is None:
@@ -308,7 +308,7 @@ def _model_file_kind(path: Path) -> str | None:
 def do_count(model_dir: Path, entry: str, seed: int, device: str, out: Path) -> int:
     # The reference is held for the whole traversal on purpose: the modules are
     # found by walking live objects, and a model nothing refers to is collected
-    # before it can be counted — which reads as a submission declaring far more
+    # before it can be counted: which reads as a submission declaring far more
     # than it loads.
     model = load_model(model_dir, entry, seed, device)
     torch_total = torch_parameters()
@@ -344,7 +344,7 @@ def do_translate(model_dir: Path, entry: str, seed: int, device: str,
     with open(out, "w", encoding="utf-8") as fh:
         for i, clip in enumerate(clips, 1):
             # Re-seeded per clip so a clip's output cannot depend on which
-            # clips ran before it — the property the determinism gate tests.
+            # clips ran before it: the property the determinism gate tests.
             seed_everything(seed)
             record: dict = {"clip_id": clip.stem, "translation": ""}
             try:
@@ -401,7 +401,7 @@ def main() -> int:
 
     # Both or neither. A budget with no device count does not define an
     # allocation, and running with no budget at all is only for a developer
-    # driving this file by hand — a round always passes both.
+    # driving this file by hand: a round always passes both.
     if args.vram_gib > 0:
         if args.gpu_count < 1:
             raise RuntimeError(

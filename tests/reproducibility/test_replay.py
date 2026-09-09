@@ -136,7 +136,7 @@ class TestBootstrapReplay:
 
         # The per-clip *difference* must carry realistic noise. A uniform shift
         # applied to every clip has zero paired variance and is genuinely
-        # significant however small it is — which is correct behaviour, not the
+        # significant however small it is: which is correct behaviour, not the
         # case this test is about.
         rng = random.Random(0)
         incumbent = [rng.gauss(0.5, 0.2) for _ in range(300)]

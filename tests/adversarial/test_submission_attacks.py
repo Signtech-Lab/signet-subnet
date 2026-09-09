@@ -2,7 +2,7 @@
 
 Each test names a way a miner could earn emissions without producing a better
 sign-language translation model, and asserts the specific mechanism that
-prevents it. A failure here is not a broken test — it is an open exploit.
+prevents it. A failure here is not a broken test: it is an open exploit.
 """
 
 from __future__ import annotations
@@ -132,7 +132,7 @@ class TestPoseFabrication:
             validate_pose([[[0.0, 0.0, 0.0, 1.0]] * 133])  # RTMPose layout
 
     def test_iris_inflated_face_rejected(self):
-        # 478 face landmarks instead of the canonical 468 — the exact mistake a
+        # 478 face landmarks instead of the canonical 468: the exact mistake a
         # miner makes by passing MediaPipe's raw output straight through.
         with pytest.raises(PoseLayoutError):
             validate_pose([[[0.0, 0.0, 0.0, 1.0]] * 553])
@@ -186,7 +186,7 @@ class TestInfrastructureIsNotBlamedOnMiners:
             gates.gate_parameter_declaration(counted=7_000_000_000, declared=20_000_000)
         )
         # A model too large for the VRAM budget fails to load. That is the
-        # submission's constraint to meet, not the validator's to absorb — if it
+        # submission's constraint to meet, not the validator's to absorb: if it
         # abstained instead, one oversized submission would stall every round.
         assert not gates.is_infrastructure_failure(gates.gate_model_loaded(False, "CUDA OOM"))
 
@@ -217,7 +217,7 @@ class TestOneModelOneRank:
 
     def test_the_earliest_commitment_survives_not_the_best_hotkey(self):
         """Copying a published model must earn nothing, and being copied must
-        cost the original nothing — so order decides, not identity."""
+        cost the original nothing, so order decides, not identity."""
         from signet.scoring.duplicates import find_duplicates
 
         # The copier committed later despite a lexicographically smaller hotkey.

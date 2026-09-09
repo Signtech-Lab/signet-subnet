@@ -7,8 +7,8 @@ artifact, executes it with networking disabled, scores it, and sets weights.
 
 That is a deliberate cost. It means a validator needs a GPU and a copy of the
 held-out data rather than a small VPS. What it buys is that no party has to be
-trusted for the subnet's central claim — that models are scored on data they
-have never seen — to hold.
+trusted for the subnet's central claim (that models are scored on data they
+have never seen) to hold.
 
 A round that cannot be run honestly is abstained from rather than guessed at. A
 validator that cannot reach the chain, cannot draw a legal round from its
@@ -78,7 +78,7 @@ def fetch_manifest(uri: str, digest: str) -> Manifest:
     elif uri.startswith("r2:"):
         # `r2:<bucket>/<key>` is accepted on chain, so it has to resolve here.
         # Without this branch a miner could commit a well-formed pointer that
-        # passes every check and then fails at fetch — an accepted submission
+        # passes every check and then fails at fetch: an accepted submission
         # the network cannot read, charged to the miner as a missing manifest.
         from signet.common import constants as C
 
@@ -104,7 +104,7 @@ def collect_manifests(metagraph: MetagraphView) -> dict[str, Manifest]:
     """Every well-formed submission at round freeze.
 
     Commitments arrive inline on the metagraph, so this makes no further chain
-    calls — only the off-chain manifest fetches.
+    calls: only the off-chain manifest fetches.
     """
     manifests: dict[str, Manifest] = {}
     for record in metagraph.submissions:
@@ -118,7 +118,7 @@ def collect_manifests(metagraph: MetagraphView) -> dict[str, Manifest]:
             log.info("%s: manifest unavailable (%s)", hotkey, exc)
             continue
         except Exception as exc:
-            # A failure on this side — DNS, disk, a library — is not the
+            # A failure on this side (DNS, disk, a library) is not the
             # miner's, and dropping them from the round would charge them for it.
             raise InfrastructureError(
                 f"fetching {hotkey}'s manifest failed: {type(exc).__name__}: {exc}"
@@ -126,7 +126,7 @@ def collect_manifests(metagraph: MetagraphView) -> dict[str, Manifest]:
 
         # Bind the submission to the identity that committed it. Without this a
         # miner could commit the digest of a competitor's published manifest and
-        # be scored on their model — the digest would verify, because the
+        # be scored on their model: the digest would verify, because the
         # document is genuine; it is simply not theirs.
         if manifest.hotkey != hotkey:
             log.warning(
@@ -143,8 +143,8 @@ def publish_record(records_dir: Path, result, manifests: dict | None = None) -> 
     """Write the round's scoring record and its audit bundle.
 
     Every per-metric score and every rejection with its cause. The held-out
-    clips and references are never written here — they rotate back into the pool
-    and publishing them would end their usefulness — and neither are the
+    clips and references are never written here (they rotate back into the pool
+    and publishing them would end their usefulness) and neither are the
     submissions' translations of them, which would leak those references a clip
     at a time.
 

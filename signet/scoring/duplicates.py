@@ -1,19 +1,19 @@
 """One model, one arena slot.
 
-Emissions pay 25% by score and 75% down a curve — ``exp(-0.45 x rank)``, which
+Emissions pay 25% by score and 75% down a curve: ``exp(-0.45 x rank)``, which
 hands rank 1 about 36.6% of the arena, rank 2 23.4%, rank 3 14.9%. That curve
 exists to reward being *better than the field*.
 
 It has an obvious exploit if nothing checks for it. A miner who registers three
 hotkeys and submits the same model three times takes ranks 1, 2 and 3 and
-collects roughly 75% of the arena instead of 37% — a little over twice the
+collects roughly 75% of the arena instead of 37%: a little over twice the
 return for no additional work, paid for by every honest competitor. Registration
 is the only cost, and it is one-off against a per-round payout.
 
 Weights are public here by design: anyone can download any submission. So the
 same attack is available to a stranger, who can copy a leading model and
 resubmit it unchanged. That makes *which* copy survives the important question,
-and it cannot be decided by score — the scores are identical, because the model
+and it cannot be decided by score: the scores are identical, because the model
 is identical.
 
 **It is decided by commitment order.** The submission whose commitment landed in

@@ -3,7 +3,7 @@
 Three metrics are computed over every slice, and each is also computed against
 the slice's deranged references so the grounding ratio has a denominator.
 
-BLEU and chrF come from sacrebleu with pinned settings — the defaults have
+BLEU and chrF come from sacrebleu with pinned settings: the defaults have
 changed across releases, and a metric whose tokenisation drifts is not a
 consensus metric. BLEURT is a learned model and is loaded lazily, because a
 miner computing a local self-evaluation may reasonably want the cheap metrics
@@ -50,7 +50,7 @@ def quantise(value: float) -> float:
     """Round a metric to the published precision.
 
     Applied wherever a metric enters a decision, so a difference in the last
-    bits of a BLEURT float — which two GPUs can legitimately produce — cannot
+    bits of a BLEURT float (which two GPUs can legitimately produce) cannot
     become two validators disagreeing about a gate or a rank.
     """
     return round(float(value), C.METRIC_DECIMALS)
@@ -84,7 +84,7 @@ def _bleurt_scorer(checkpoint: str):
     """Load the BLEURT scorer once per process.
 
     Cached because a round scores up to 64 submissions across four slices, twice
-    each counting the derangement — reloading a checkpoint 512 times would
+    each counting the derangement: reloading a checkpoint 512 times would
     dominate the round.
     """
     import torch
@@ -111,8 +111,8 @@ def sentence_bleurt(
 
     # Batching changes padding, and padding changes the result in its last
     # bits, so the batch shape is fixed by the protocol rather than tuned per
-    # host, and deterministic kernels are requested. What remains — different
-    # GPU architectures — is what METRIC_DECIMALS absorbs.
+    # host, and deterministic kernels are requested. What remains: different
+    # GPU architectures: is what METRIC_DECIMALS absorbs.
     torch.use_deterministic_algorithms(True, warn_only=True)
     batch_size = BLEURT_BATCH_SIZE
 

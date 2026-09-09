@@ -8,11 +8,11 @@
 #
 # What this pins, and what it does not:
 #
-# * Pinned — everything downstream of a score or a CI verdict: the metric
+# * Pinned: everything downstream of a score or a CI verdict: the metric
 #   stack, the BLEURT stack, and the two tools whose output CI reports as
 #   pass/fail. These are the versions this repository's numbers were produced
 #   with, and the ones `signet.scoring.environment` records into every round.
-# * Not pinned — the bittensor dependency tree. It reaches the chain, not the
+# * Not pinned: the bittensor dependency tree. It reaches the chain, not the
 #   scores, and pinning a tree that large here would freeze transitive
 #   dependencies this repository has no basis for choosing.
 #

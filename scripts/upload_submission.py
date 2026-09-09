@@ -2,7 +2,7 @@
 
 A miner runs this once per submission. It uploads every file the model needs
 under ``<prefix>/<revision>/`` in the subnet's bucket, then prints the manifest
-to commit — with each file's SHA-256 already filled in, since those hashes are
+to commit: with each file's SHA-256 already filled in, since those hashes are
 what the chain pins and what the validator verifies before it runs anything.
 
 Credentials come from the environment and are never written anywhere:

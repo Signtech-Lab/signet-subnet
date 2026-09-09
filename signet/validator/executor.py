@@ -20,17 +20,17 @@ host is a denial of service against every other submission in the round.
 
 **How the sandbox is built.** Through spec 5 this was a container: one
 ``docker run`` whose flags carried the guarantees. Spec 6 drops the container
-runtime and assembles the same guarantees from the kernel directly — a user and
+runtime and assembles the same guarantees from the kernel directly: a user and
 mount namespace for a size-capped scratch, then ``bwrap`` for the filesystem and
 network isolation, then rlimits for memory. Flag for flag:
 
 ===========================  ==================================================
 was                          is now
 ===========================  ==================================================
-``--network none``           ``bwrap --unshare-all`` — no interface to route on
+``--network none``           ``bwrap --unshare-all``: no interface to route on
 ``--read-only`` + mounts     a minimal root; the host's directories are absent
 ``--cap-drop ALL``           bubblewrap's default: no capabilities at exec
-``--security-opt no-new-…``  bubblewrap always sets ``PR_SET_NO_NEW_PRIVS``
+``--security-opt no-new-...``  bubblewrap always sets ``PR_SET_NO_NEW_PRIVS``
 ``--gpus all``               ``--dev-bind`` of the NVIDIA nodes, no injection
 ``--memory``                 ``RLIMIT_DATA`` (CUDA's device mappings survive it)
 ``--cpus``                   ``taskset`` affinity over a fixed CPU list
@@ -39,8 +39,8 @@ was                          is now
 ===========================  ==================================================
 
 One property is stronger than it was and worth naming: the sandbox root is built
-from ``/usr`` and nothing else, so the validator's own disk — the held-out clips,
-the certified references, its wallet — is not merely unreadable but **absent**. A
+from ``/usr`` and nothing else, so the validator's own disk (the held-out clips,
+the certified references, its wallet) is not merely unreadable but **absent**. A
 submission that could read the references would score perfectly and there would
 be no mechanism left. Under a container that followed from the image being a
 different filesystem; here it follows from never binding the host.
@@ -49,8 +49,8 @@ One property is weaker, stated here rather than left to be discovered: an image
 digest pinned the whole userland, and a dependency lock does not pin libc,
 ffmpeg or the driver. See ``runtime/README.md`` and ``validator.runtime_env``.
 
-The one thing this module does not do is judge. It reports what happened — exit
-status, wall-clock, whether egress was attempted — and ``scoring.gates`` decides
+The one thing this module does not do is judge. It reports what happened (exit
+status, wall-clock, whether egress was attempted) and ``scoring.gates`` decides
 what that means.
 """
 
@@ -116,7 +116,7 @@ OUTPUT_MOUNT = "/out"
 RUNNER_MOUNT = "/signet/run_model.py"
 #: The subnet package, so a submission can import the keypoint layout and the
 #: shared extractor rather than vendoring its own copy. Part of the submission
-#: contract — the reference model imports it — and it sits beside the runner so
+#: contract (the reference model imports it) and it sits beside the runner so
 #: one directory is the whole of what the network puts on the path.
 PACKAGE_MOUNT = "/signet"
 
@@ -133,7 +133,7 @@ _NVIDIA_CONTROL = (
 
 #: The sysfs the driver's userspace reads before it will open a device. Measured,
 #: not assumed: with no sysfs at all ``cudaGetDeviceCount`` fails with error 304,
-#: and bisecting the subtrees showed these two are the whole requirement —
+#: and bisecting the subtrees showed these two are the whole requirement,
 #: ``/sys/devices``, ``/sys/bus``, ``/sys/class`` and ``/sys/kernel`` are not
 #: needed. A container mounts all of ``/sys`` read-only; this is what that was
 #: actually for, and the rest of the host's hardware state stays out.
@@ -149,7 +149,7 @@ _SYSTEM_BINDS = ("/usr",)
 #: stderr without it. Stderr is quoted in the round record, so this is about not
 #: publishing noise that reads like a fault.
 #:
-#: /sys/devices/system/cpu is not optional in the same sense — it is here because
+#: /sys/devices/system/cpu is not optional in the same sense, it is here because
 #: it is a sysfs path, and it is required: MediaPipe links tcmalloc, which reads
 #: the CPU list from it and calls abort() when it cannot ("CHECK in NumCPUs").
 #: The submission dies with SIGABRT after loading, 40 seconds in, and the failure
@@ -164,7 +164,7 @@ _SYSTEM_OPTIONAL = (
 )
 
 #: A synthetic passwd/group, so ``getpwuid`` works for libraries that call it
-#: without the host's account names entering the sandbox — or a published
+#: without the host's account names entering the sandbox, or a published
 #: record. Fixed content, so it is the same on every validator.
 _PASSWD = "signet:x:0:0:signet:/tmp:/bin/sh\n"
 _GROUP = "signet:x:0:\n"
@@ -182,7 +182,7 @@ class SandboxConfig:
     #: Root holding provisioned runtimes, one directory per profile. ``None``
     #: means ``$SIGNET_RUNTIME_ROOT`` or ``~/.signet/runtimes``.
     runtime_root: Path | None = None
-    #: Which GPUs to draw from — ``auto`` takes the first
+    #: Which GPUs to draw from, ``auto`` takes the first
     #: ``constants.SUBMISSION_GPU_COUNT`` that exist, or name them
     #: (``"2"``, ``"1,3"``) to pin a submission to particular cards. *How many*
     #: is the protocol's and is not configurable here; a validator with spare
@@ -237,8 +237,8 @@ def _gpu_binds(devices: str) -> list[str]:
     NVIDIA character devices are the host's, so binding them is the whole of it.
 
     Exactly ``constants.SUBMISSION_GPU_COUNT`` devices are exposed, never "all".
-    The count is half the allocation — a model that loads in the budget on one
-    card may not load in the same total spread across two — so a host that chose
+    The count is half the allocation (a model that loads in the budget on one
+    card may not load in the same total spread across two) so a host that chose
     it would be scoring a different thing from the rest of the network. Which
     cards is the operator's to pick; how many is not.
     """
@@ -308,7 +308,7 @@ def _interpreter_binds(runtime: Path) -> list[str]:
     symlink to the interpreter it was built from, and the standard library is
     found through ``pyvenv.cfg``'s ``home`` rather than copied in. When that
     interpreter is the distribution's, ``home`` is under ``/usr`` and the sandbox
-    already has it. When it is not — pyenv, conda, a hosted tool cache — nothing
+    already has it. When it is not (pyenv, conda, a hosted tool cache) nothing
     in the sandbox resolves, and the failure is
     ``execvp .../bin/python3: No such file or directory``, which reads as a
     missing file rather than a missing mount.
@@ -395,7 +395,7 @@ class SandboxExecutor:
         # namespaces, the mount, the network namespace, and bwrap's own
         # capability requirements inside it. Checking only `unshare` would have
         # passed on a host where bwrap then failed for every submission in every
-        # round — which is how this was found, on a runner with
+        # round: which is how this was found, on a runner with
         # apparmor_restrict_unprivileged_userns=1.
         probe = subprocess.run(
             [
@@ -438,9 +438,9 @@ class SandboxExecutor:
     def ensure_runtime(self, profile: str) -> tuple[bool, str]:
         """Is this host's environment for ``profile`` the one the network pinned?
 
-        Replaces the image pull. There is nothing to fetch — provisioning is an
+        Replaces the image pull. There is nothing to fetch (provisioning is an
         operator step, deliberately, because installing five gigabytes mid-round
-        is not a thing a validator should discover it needs to do — so this
+        is not a thing a validator should discover it needs to do) so this
         verifies instead, against what is installed rather than what was
         downloaded.
         """
@@ -466,7 +466,7 @@ class SandboxExecutor:
         The code directory exists because of a hole a probe from inside the
         sandbox found. Bubblewrap creates the parent of a bind as a writable
         tmpfs directory, and CPython puts the running script's own directory on
-        ``sys.path[0]`` — so with the runner at ``/signet/run_model.py`` and
+        ``sys.path[0]``: so with the runner at ``/signet/run_model.py`` and
         ``/signet`` writable, a submission could write ``/signet/torch.py`` during
         ``load()`` and own the runner's next ``import torch``. The runner counts
         parameters after ``load()``. Making ``/signet`` a read-only *mount* closes
@@ -481,8 +481,8 @@ class SandboxExecutor:
 
         # /etc, staged as a directory so it can be a read-only *mount* rather than
         # a writable tmpfs directory bubblewrap created to hold two binds. Nothing
-        # in it grants a submission anything it does not already have — it can run
-        # arbitrary code in-process either way — but a writable /etc takes an
+        # in it grants a submission anything it does not already have: it can run
+        # arbitrary code in-process either way: but a writable /etc takes an
         # ld.so.preload, and `--read-only` covered this before spec 6.
         etc = staging / "etc"
         shutil.rmtree(etc, ignore_errors=True)
@@ -532,13 +532,13 @@ class SandboxExecutor:
             "bwrap",
             # Every namespace except the network one, which the launcher below
             # already created. bwrap brings loopback *up* when it unshares the
-            # network itself, and that needs CAP_NET_ADMIN in the namespace —
+            # network itself, and that needs CAP_NET_ADMIN in the namespace:
             # which a host with apparmor_restrict_unprivileged_userns=1 does not
             # grant, so `--unshare-all` fails there with
             # "loopback: Failed RTM_NEWADDR: Operation not permitted". Ubuntu
             # 24.04 sets that sysctl by default. `unshare --net` needs no such
             # capability: it leaves loopback down, which is what we want anyway.
-            # The isolation is identical — the namespace has no interface to
+            # The isolation is identical: the namespace has no interface to
             # route on either way.
             "--unshare-user",
             "--unshare-ipc",
@@ -557,7 +557,7 @@ class SandboxExecutor:
             # and so does this. Measured before and after: CapEff went from
             # 000001ffffffffff to 0000000000000000.
             "--cap-drop", "ALL",
-            # Nothing of the validator's environment crosses in — it holds the
+            # Nothing of the validator's environment crosses in: it holds the
             # store credentials and the wallet path.
             "--clearenv",
             *_root_binds(),
@@ -609,7 +609,7 @@ class SandboxExecutor:
             "--setenv", "SIGNET_MODEL", MODEL_MOUNT,
             # The allocation, both halves. The runner refuses to start if the
             # sandbox does not actually expose this many devices, or if any of
-            # them is smaller than the budget — a validator that cannot enforce
+            # them is smaller than the budget: a validator that cannot enforce
             # the allocation abstains rather than scoring something nobody else
             # can reproduce.
             "--setenv", "SIGNET_VRAM_GIB", str(C.SUBMISSION_VRAM_GIB),
@@ -619,7 +619,7 @@ class SandboxExecutor:
             sandbox += ["--ro-bind", str(Path(src).resolve()), dst]
         # Last, once every mountpoint above has been created: the sandbox root is
         # itself an unsized tmpfs, so a submission could write to `/` until the
-        # host ran out of memory — the exact denial of service the sized scratch
+        # host ran out of memory: the exact denial of service the sized scratch
         # exists to prevent, through a door beside it. Not recursive, so /tmp and
         # /out stay writable.
         sandbox += ["--remount-ro", "/"]
@@ -761,7 +761,7 @@ class SandboxExecutor:
 
         The model is loaded exactly as it will be for translation and every
         loaded module is walked. Returns the count, or ``None`` with the reason
-        when the run could not complete — which is charged to nobody: it is
+        when the run could not complete: which is charged to nobody: it is
         classified with sandbox failures, not as a misdeclaration.
         """
         output_dir = Path(scratch).resolve() / "parameters"
@@ -843,7 +843,7 @@ def _stable_digest(path: Path) -> str:
 
 #: Substrings in sandbox stderr that indicate an egress attempt. Networking is
 #: already disabled, so these are evidence the code path exists, not evidence it
-#: succeeded — which is enough to reject under R07.
+#: succeeded, which is enough to reject under R07.
 _EGRESS_MARKERS = (
     "Temporary failure in name resolution",
     "Network is unreachable",

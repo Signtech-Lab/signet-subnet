@@ -1,4 +1,4 @@
-"""Signet — the sign-language translation subnet.
+"""Signet: the sign-language translation subnet.
 
 Miners train sign-language translation models and publish frozen artifacts.
 Validators fetch those artifacts, execute them offline on private held-out

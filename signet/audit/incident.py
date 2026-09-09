@@ -1,7 +1,7 @@
 """Evidence for a round that paid nobody.
 
-Abstention is the right response to a validator's own failure — a broken GPU, an
-unreachable store, a runtime that will not pull — because the alternative is
+Abstention is the right response to a validator's own failure (a broken GPU, an
+unreachable store, a runtime that will not pull) because the alternative is
 charging miners for it. Spec 2 made that change deliberately.
 
 But abstention is also the cheapest attack available to a validator, and it
@@ -14,7 +14,7 @@ point of this file is to make it countable.
 An incident record states, in a content-addressed document: which round, what
 failed, whose submissions were in flight when it did, and that no weights were
 set. It is published exactly where a scored round's bundle would have gone, so
-an absence in the record sequence is itself visible — a validator who abstains
+an absence in the record sequence is itself visible: a validator who abstains
 without publishing one has skipped a round with no explanation at all, which is
 a different and more obvious thing to be caught doing.
 

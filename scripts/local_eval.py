@@ -2,14 +2,13 @@
 
 A validator will not tell you why you are losing until a round has run, and a
 rejected submission costs a whole round. This runs the same scoring the network
-runs — same metrics, same derangement, same composite, same gates — over clips
+runs (same metrics, same derangement, same composite, same gates) over clips
 you control.
 
 What it cannot tell you is your real score. The network scores on private
 footage under conditions absent from every public corpus, and the number you get
 here on public data will be higher, probably much higher. What it *can* tell you
-is whether your output is well-formed, whether your pose layout is right, and —
-most usefully — what your grounding ratio looks like.
+is whether your output is well-formed, whether your pose layout is right, and (most usefully) what your grounding ratio looks like.
 
 The grounding ratio is the one worth checking before you submit, because it is
 the only gate that can reject a model which otherwise scores well. If your ratio
@@ -80,7 +79,7 @@ def main() -> int:
     print(f"parsed {len(predictions)} predictions against {len(references)} references")
 
     if problems:
-        print(f"\n{len(problems)} malformed lines — a validator would reject this:")
+        print(f"\n{len(problems)} malformed lines, a validator would reject this:")
         for problem in problems[:10]:
             print(f"  {problem}")
         return 1
@@ -120,7 +119,7 @@ def main() -> int:
     if ratio < C.MIN_CANARY_GROUNDING_RATIO:
         print(
             "\nBelow the floor on your own data. Your English is in the right\n"
-            "register but is not derived from the video — a validator would\n"
+            "register but is not derived from the video: a validator would\n"
             "reject this as R14 however well it scores on BLEU."
         )
         return 1

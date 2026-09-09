@@ -1,7 +1,7 @@
 """The baseline model.
 
 **This is the file you replace.** A submission is a model repository: weights,
-this file, and a manifest pointing at both. There is no image to build — the
+this file, and a manifest pointing at both. There is no image to build: the
 validator supplies the runtime and drives your class with its own runner.
 
 The contract is one class:
@@ -13,7 +13,7 @@ The contract is one class:
 
 ``translate`` returns the English: a string, or a dict with ``translation``.
 Nothing else is read back. This baseline works internally on keypoints, which is
-a choice about architecture and not a requirement — a video encoder reading
+a choice about architecture and not a requirement: a video encoder reading
 frames directly is equally valid, and neither is scored for how it works.
 
 The reference architecture is the pose branch: whole-body keypoints into a
@@ -89,8 +89,8 @@ class Model:
         """The pose-to-embedding projection.
 
         Loaded from ``pose_projection.pt`` beside the decoder weights when the
-        repository ships one. Without it the baseline still runs — determin-
-        istically, from the declared seed — but decodes from an untrained
+        repository ships one. Without it the baseline still runs (determin-
+        istically, from the declared seed) but decodes from an untrained
         projection, and says so.
         """
         import torch

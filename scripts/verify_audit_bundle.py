@@ -7,7 +7,7 @@ every number is re-derived from the evidence beside it.
 
     python3 scripts/verify_audit_bundle.py round_000004.bundle.json
 
-To check a reference that has since been disclosed — clips rotate out of the
+To check a reference that has since been disclosed: clips rotate out of the
 pool eventually, and that is when the corpus commitment becomes checkable:
 
     python3 scripts/verify_audit_bundle.py bundle.json \\
@@ -68,11 +68,11 @@ def main() -> int:
     problems = B.verify(data)
     print()
     if problems:
-        print(f"FAILED — {len(problems)} inconsistency(ies):", file=sys.stderr)
+        print(f"FAILED ({len(problems)} inconsistency(ies):", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
     else:
-        print("OK — every score follows from its components, every weight from the scores,")
+        print("OK) every score follows from its components, every weight from the scores,")
         print("     every rejection from a failed gate, and the root from the contents.")
 
     if args.disclose:

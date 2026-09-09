@@ -1,7 +1,7 @@
 """Building and committing a submission.
 
-A miner's on-chain footprint is one commitment. Everything else — weights, loader,
-manifest — lives off-chain at immutable, pinned locations. This module builds the
+A miner's on-chain footprint is one commitment. Everything else (weights, loader,
+manifest) lives off-chain at immutable, pinned locations. This module builds the
 manifest from what the miner actually published, checks it against the same rules
 the validator will apply, and produces the commitment payload.
 
@@ -43,7 +43,7 @@ class SubmissionPlan:
     declared_seed: int = 42
     #: Where the weights live. Submissions are served from the subnet's own
     #: store, and the schema rejects anything else, so this is not a choice
-    #: the plan offers — it tracks the constant rather than restating it.
+    #: the plan offers, it tracks the constant rather than restating it.
     provider: str = C.SUBMISSION_PROVIDER
 
 
@@ -97,7 +97,7 @@ def preflight(manifest: Manifest) -> list[str]:
 
     Returns an empty list when the submission is well-formed as far as can be
     determined without executing it. It cannot check determinism, wall-clock or
-    grounding — those need the sandbox and the private clips — so an empty
+    grounding (those need the sandbox and the private clips) so an empty
     result means "correctly formed", not "will score well".
     """
     problems: list[str] = []

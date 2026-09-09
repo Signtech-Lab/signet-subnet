@@ -106,7 +106,7 @@ class HolisticExtractor:
     MediaPipe's VIDEO running mode carries ROI tracking state across frames, so
     a landmarker instance belongs to one clip. ``extract`` rebuilds the graph per
     clip: that costs about 100 ms but guarantees clip N's output cannot depend on
-    clip N-1 having been processed first — which is exactly what the determinism
+    clip N-1 having been processed first, which is exactly what the determinism
     gate tests, and what would otherwise make a round's scores depend on the
     order the validator happened to iterate in.
     """

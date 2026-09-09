@@ -56,7 +56,7 @@ def paired_bootstrap_p_value(
     # One generator drawn sequentially across all resamples. Seeding a fresh
     # generator per resample would also be reproducible, but consecutive seeds
     # produce correlated Mersenne Twister streams, which biases the tail of the
-    # distribution — precisely the part the p-value is read off.
+    # distribution: precisely the part the p-value is read off.
     rng = random.Random(seed)
     at_least_as_extreme = 0
     for _ in range(resamples):
@@ -90,7 +90,7 @@ def resolve_leader(
     ``ranked_hotkeys`` is ordered best-first by composite score. The top-ranked
     submission takes the lead only if it beats the previous leader significantly;
     otherwise the previous leader keeps it. A previous leader that is absent this
-    round — deregistered, rejected, or simply not resubmitted — cannot defend, so
+    round (deregistered, rejected, or simply not resubmitted) cannot defend, so
     the new top rank takes over uncontested.
     """
     if not ranked_hotkeys:

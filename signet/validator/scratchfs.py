@@ -1,6 +1,6 @@
 """Give the sandbox a size-capped writable scratch, then hand off to it.
 
-Bubblewrap can mount a tmpfs but not size one — 0.6.1 has no ``--size`` — and an
+Bubblewrap can mount a tmpfs but not size one (0.6.1 has no ``--size``) and an
 unbounded tmpfs is a denial of service rather than a convenience: it is RAM, and
 a submission that fills it takes the host down along with every other submission
 in the round. A tmpfs *can* be sized by an unprivileged process that owns its own
@@ -34,7 +34,7 @@ def mount_tmpfs(target: str, size_bytes: int) -> None:
 
     Raises ``OSError`` rather than continuing on failure. An unsized scratch is
     the condition this exists to prevent, so falling through to one would defeat
-    the point — and it would do it invisibly, which is worse than not starting.
+    the point: and it would do it invisibly, which is worse than not starting.
     """
     libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
     libc.mount.argtypes = [

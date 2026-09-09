@@ -2,10 +2,10 @@
 #
 # Two files pin dependencies here and they answer different questions.
 #
-#   constraints.txt  — the versions that decide *numbers*, applied with
+#   constraints.txt: the versions that decide *numbers*, applied with
 #                      `pip install -c` to any install. Deliberately partial,
 #                      and its header says why.
-#   this file        — every package, transitively, in the environment that
+#   this file: every package, transitively, in the environment that
 #                      produced this repository's published rounds. Use it to
 #                      reproduce a validator exactly, or to re-score an old
 #                      round and get its numbers rather than today's.

@@ -2,7 +2,7 @@
 
 The layout the shared extractor emits, for models that use keypoints
 internally. It is **not** a submission contract: nothing sends pose to a
-validator, and nothing scores it — the keypoint component was removed in spec 4
+validator, and nothing scores it, the keypoint component was removed in spec 4
 along with the R11 gate and the DTW-PA-MPJPE metric. It is defined here once so
 that a model using keypoints and the extractor producing them agree on one
 layout.
@@ -17,13 +17,13 @@ Layout, in concatenation order::
 MediaPipe's Holistic task emits 478 face landmarks: the canonical 468 FaceMesh
 points followed by 10 iris refinement points. The contract keeps the first 468
 and drops the iris block. Iris position does not carry sign meaning, and 468 is
-the layout every MediaPipe-derived public corpus is expressed in — fixing the
+the layout every MediaPipe-derived public corpus is expressed in: fixing the
 contract to it means a miner can feed public keypoint data straight in.
 
 Coordinates: ``x`` and ``y`` are image-normalised to [0, 1] against the clip's
 own dimensions, so pose is resolution-independent. ``z`` is MediaPipe's depth
 estimate and is carried because the contract carries it, not because it is
-reliable — no scoring component reads it.
+reliable: no scoring component reads it.
 
 The ``c`` channel is a Signet definition, because MediaPipe reports visibility
 only for body landmarks. It is the body landmark's visibility for pose points,
@@ -77,7 +77,7 @@ POSE_LEFT_HIP, POSE_RIGHT_HIP = 23, 24
 #:
 #: Face mesh is excluded. It is 468 of the 543 points, so including it would let
 #: a submission earn most of the pose score from facial geometry that barely
-#: moves, while the hands — where the lexical content of a sign lives — washed
+#: moves, while the hands (where the lexical content of a sign lives) washed
 #: out at under 8% of the total. Body and hands only, which is also what the
 #: avatar product line needs to be accurate.
 SCORED_LANDMARKS: tuple[int, ...] = (

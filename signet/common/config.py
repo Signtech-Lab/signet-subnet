@@ -1,7 +1,8 @@
 """Operator configuration.
 
 Everything here is tunable without forking consensus. If a setting changes what
-a submission *means* or how it is *scored*, it belongs in ``constants`` instead —
+a submission *means* or how it is *scored*, it belongs in ``constants`` instead:
+
 two validators disagreeing on anything in this module must still produce
 identical scores.
 
@@ -46,7 +47,7 @@ class Config:
 
     log_level: str = "INFO"
     #: Skip BLEURT. It is the heaviest metric and the highest-weighted, so this
-    #: is for local iteration only — a validator running with it off is not
+    #: is for local iteration only, a validator running with it off is not
     #: computing the network's score.
     skip_bleurt: bool = False
     #: Allow a missing draw-history file. Only a validator's first round has

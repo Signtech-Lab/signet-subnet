@@ -14,7 +14,7 @@ SHA-256 of that lock. The sandbox binds the provisioned environment read-only at
 a fixed path and runs its interpreter.
 
 The trade, stated plainly because it is the one thing that got weaker: an image
-digest covered the whole userland — libc, ffmpeg, the CUDA runtime, the
+digest covered the whole userland, libc, ffmpeg, the CUDA runtime, the
 interpreter build. A lock digest covers the Python packages and the interpreter's
 minor version. Two validators on the same lock and different distributions are
 running the same libraries but not the same bytes underneath them.
@@ -31,7 +31,7 @@ Two things stand in for what the digest used to give:
   disagree about a submission can be shown to have disagreed about their
   environments, months later, from the published record alone.
 
-Numbers that decide scores are computed by the *validator*, not in here — see
+Numbers that decide scores are computed by the *validator*, not in here: see
 ``constraints.txt`` and ``signet.scoring.environment``. This file governs what
 the submission runs in.
 """
@@ -97,7 +97,7 @@ def read_lock(profile: str) -> str:
 
 
 def lock_digest(profile: str) -> str:
-    """SHA-256 of the lock file's bytes — what ``RUNTIME_PROFILES`` pins.
+    """SHA-256 of the lock file's bytes, what ``RUNTIME_PROFILES`` pins.
 
     Raw bytes rather than a normalised form, deliberately. Any edit at all
     changes the digest and therefore requires a new profile name, which is the
@@ -169,8 +169,8 @@ def interpreter(root: Path) -> Path:
 #: rejection for every submission that touched it.
 #:
 #: The MediaPipe Holistic bundle is the network's, offered to any submission that
-#: wants keypoints internally. It is not scored — pose stopped being a component
-#: in spec 4 — and it is not charged against any miner.
+#: wants keypoints internally. It is not scored: pose stopped being a component
+#: in spec 4, and it is not charged against any miner.
 ASSETS: dict[str, tuple[str, str]] = {
     "holistic_landmarker.task": (
         "https://storage.googleapis.com/mediapipe-models/holistic_landmarker"
@@ -194,7 +194,7 @@ def verify_assets(root: Path) -> tuple[bool, str]:
             continue
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if digest != expected:
-            problems.append(f"{name} hashes to {digest[:12]}…, expected {expected[:12]}…")
+            problems.append(f"{name} hashes to {digest[:12]}..., expected {expected[:12]}...")
     if problems:
         return False, "; ".join(problems)
     return True, f"{len(ASSETS)} asset(s) verified"
@@ -259,8 +259,8 @@ def verify(profile: str, root: Path) -> tuple[bool, str]:
     if actual_lock != expected_digest:
         return False, (
             f"the lock file for {profile!r} is not the one this spec pins "
-            f"(constants say {expected_digest[:12]}…, the file hashes to "
-            f"{actual_lock[:12]}…) — this checkout's runtime and its constants "
+            f"(constants say {expected_digest[:12]}..., the file hashes to "
+            f"{actual_lock[:12]}...), this checkout's runtime and its constants "
             "disagree, so provisioning from it would run something other than "
             "what the network agreed to"
         )
@@ -279,7 +279,7 @@ def verify(profile: str, root: Path) -> tuple[bool, str]:
                 "Re-provision with scripts/provision_runtime.py"
             )
         return True, (
-            f"{len(locked)} packages, digest {package_digest(locked)[:12]}…; {assets_detail}"
+            f"{len(locked)} packages, digest {package_digest(locked)[:12]}...; {assets_detail}"
         )
 
     missing = sorted(set(locked) - set(installed))
@@ -297,7 +297,7 @@ def verify(profile: str, root: Path) -> tuple[bool, str]:
     if wrong:
         parts.append(f"wrong version: {'; '.join(wrong[:5])}")
     return False, (
-        f"the environment at {root.name} does not match the {profile!r} lock — "
+        f"the environment at {root.name} does not match the {profile!r} lock, "
         + "; ".join(parts)
         + ". Re-provision with scripts/provision_runtime.py"
     )

@@ -3,7 +3,7 @@
 
 A validator runs every submission in a network-supplied environment, not its
 own. This script builds that environment from ``runtime/<profile>/
-requirements.lock`` — a full transitive pin — and then verifies that what
+requirements.lock`` (a full transitive pin) and then verifies that what
 landed on disk is what the lock says. Nothing else in the subnet installs it, and
 the validator refuses to score a round against an environment that does not
 verify.
@@ -41,7 +41,7 @@ from signet.validator import runtime_env as R  # noqa: E402
 
 #: Header the lock carries. Deliberately free of timestamps, hostnames and
 #: paths: the digest is over the whole file, so anything that varies between
-#: machines would change the pin without changing the environment — and a
+#: machines would change the pin without changing the environment, and a
 #: generated file that named the host that generated it would put an operator's
 #: machine into a published artefact.
 HEADER = """\
@@ -53,7 +53,7 @@ HEADER = """\
 # requirements.txt in this directory; do not edit by hand.
 #
 # constants.RUNTIME_PROFILES pins the SHA-256 of this file. Regenerating it
-# produces a different digest and therefore requires a new profile name — the
+# produces a different digest and therefore requires a new profile name: the
 # environment a committed submission runs in is not allowed to change under it.
 """
 
@@ -132,7 +132,7 @@ def relock(profile: str, root: Path) -> int:
     lock.write_text(HEADER.format(profile=profile, python=version) + body, encoding="utf-8")
 
     digest = R.lock_digest(profile)
-    print(f"\nwrote {lock} — {len(installed)} packages")
+    print(f"\nwrote {lock}: {len(installed)} packages")
     print(f"pin this in constants.RUNTIME_PROFILES:\n    {digest}")
     if C.RUNTIME_PROFILES.get(profile) != digest:
         print(

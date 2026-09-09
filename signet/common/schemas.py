@@ -12,7 +12,7 @@ schema rather than a dict:
 
 Validation here is deliberately strict and total. A malformed submission is a
 rejection with a published cause (Appendix B), never an exception that halts a
-round — so every parser in this module raises exactly one exception type that
+round: so every parser in this module raises exactly one exception type that
 the caller maps to a rejection code.
 """
 
@@ -68,13 +68,13 @@ class ModelRef:
 
     One repository holds the weights and the code that loads them, pinned to a
     commit so neither can be swapped after scoring. Nothing executable is
-    submitted — the validator supplies the environment, named by ``runtime``.
+    submitted: the validator supplies the environment, named by ``runtime``.
     """
 
     #: Always ``constants.SUBMISSION_PROVIDER``. Kept in the manifest, and in
     #: the digest, so a submission says where it expects to be read from.
     provider: str
-    #: Key prefix inside the bucket — the miner's own space.
+    #: Key prefix inside the bucket, the miner's own space.
     repo: str
     #: One immutable submission under that prefix.
     revision: str
@@ -327,7 +327,7 @@ class SubmissionScore:
     #: Parameters counted by traversal inside the artifact; None when the
     #: submission was rejected before that stage.
     counted_parameters: int | None = None
-    #: Per-clip translation quality on the main slices, keyed by clip id — the
+    #: Per-clip translation quality on the main slices, keyed by clip id, the
     #: input to the paired bootstrap that decides leadership, published so a
     #: leadership decision can be replayed.
     per_clip: dict[str, float] = field(default_factory=dict)

@@ -2,8 +2,8 @@
 
 The subnet's on-chain surface is deliberately small: miners write one commitment,
 validators read all commitments and set weights. Everything else (manifests,
-weights, images, scoring records) lives off-chain, bound to the chain only by
-the digests inside those commitments.
+weights, scoring records) lives off-chain, bound to the chain only by the digests
+inside those commitments.
 
 Written against the bittensor v11 SDK, which reads through *namespaces*
 (``subtensor.subnets.metagraph(...)``) and writes through *intents* submitted
@@ -11,7 +11,9 @@ via ``subtensor.execute(...)``. One property of v11 shapes this module more than
 the spelling does: **the metagraph carries every neuron's commitment inline**, so
 a validator reads the whole round's submissions in a single call rather than
 making one round trip per registered hotkey. At 256 uids that is the difference
-between a round starting in a second and starting in a minute.
+between a round starting in a second and starting in a minute. Confirmed against
+finney netuid 3, which uses commitments: one call returns 256 neurons and 167
+commitment records together, and ``commitments=True`` is the read's default.
 
 ``bittensor`` is imported lazily inside each function. It is a heavy import with
 its own substrate stack, and the scoring, miner-preflight and re-scoring paths
@@ -28,7 +30,12 @@ from signet.common.commitments import Commitment, CommitmentError, is_ours
 log = logging.getLogger(__name__)
 
 #: The commitments pallet stores the payload in a single ``Raw<len>`` field.
-#: 128 bytes is the ceiling the payload grammar is designed against.
+#:
+#: 128 is the codec's own ceiling, not a budget chosen here. Verified by composing
+#: ``Commitments.set_commitment`` against finney's live metadata: ``Raw128``
+#: encodes and ``Raw129`` fails with "no variant named Raw129", because the
+#: pallet's ``Data`` enum stops there. A longer payload cannot be committed at
+#: all, so the grammar is designed inside this limit rather than against a guess.
 MAX_RAW_FIELD_BYTES = 128
 
 
@@ -124,11 +131,17 @@ def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
         )
         for n in graph.neurons
     ]
-    uid_to_hotkey = {n.uid: n.hotkey for n in neurons}
+    registered = {n.hotkey for n in neurons}
 
     submissions: list[SubmissionRecord] = []
     skipped = 0
     for uid, record in sorted(graph.commitments.items()):
+        if getattr(record, "encrypted", False) and not getattr(record, "revealed", None):
+            # Commit-reveal: the payload is timelock-encrypted and the chain
+            # reveals it at its drand round. There is nothing to parse yet, and
+            # guessing at the ciphertext would count as a malformed commitment.
+            log.debug("uid %s holds an unrevealed commitment", uid)
+            continue
         payload = getattr(record, "data", None)
         if not payload or not is_ours(payload):
             continue
@@ -141,8 +154,13 @@ def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
             skipped += 1
             log.debug("skipping malformed commitment from uid %s: %s", uid, exc)
             continue
-        hotkey = uid_to_hotkey.get(int(uid))
-        if hotkey is None:
+        # The hotkey comes off the commitment, not from a uid lookup. The record
+        # names the account that signed the write, which is what a submission is
+        # attributed to; resolving the uid against the neuron list instead would
+        # credit whoever holds that slot now, and a uid recycled between the two
+        # reads pays a stranger for another miner's model.
+        hotkey = str(getattr(record, "hotkey", "") or "")
+        if not hotkey or hotkey not in registered:
             continue
         submissions.append(
             SubmissionRecord(
@@ -180,17 +198,22 @@ def fetch_commitments(subtensor, netuid: int) -> tuple[dict[str, str], set[str]]
     credential for a slot nobody is accountable for.
     """
     graph = subtensor.subnets.metagraph(netuid=netuid)
-    uid_to_hotkey = {int(n.uid): str(n.hotkey) for n in graph.neurons}
 
     payloads: dict[str, str] = {}
     for uid, record in sorted(graph.commitments.items()):
+        if getattr(record, "encrypted", False) and not getattr(record, "revealed", None):
+            log.debug("uid %s holds an unrevealed commitment", uid)
+            continue
         payload = getattr(record, "data", None)
-        hotkey = uid_to_hotkey.get(int(uid))
-        if not payload or hotkey is None:
+        # As in fetch_metagraph: the signer of the write is who the request is
+        # from, so a grant is minted for the account that asked rather than for
+        # whoever holds its uid by the time this runs.
+        hotkey = str(getattr(record, "hotkey", "") or "")
+        if not payload or not hotkey:
             continue
         payloads[hotkey] = str(payload)
 
-    return payloads, set(uid_to_hotkey.values())
+    return payloads, {str(n.hotkey) for n in graph.neurons}
 
 
 def write_commitment(subtensor, wallet, netuid: int, commitment: Commitment) -> tuple[bool, str]:
@@ -234,7 +257,11 @@ def write_raw_commitment(subtensor, wallet, netuid: int, payload: str) -> tuple[
 
     if bool(getattr(result, "success", False)):
         return True, payload
-    return False, str(getattr(result, "message", "") or "set_commitment failed")
+    # `error` is the decoded ChainError when the chain rejected the call, and it
+    # names the pallet error; `message` is the status line and is often just
+    # "Extrinsic failed". An operator debugging a commitment needs the first.
+    return False, str(getattr(result, "error", None) or getattr(result, "message", "")
+                      or "set_commitment failed")
 
 
 def submit_weights(

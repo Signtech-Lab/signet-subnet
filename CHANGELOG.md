@@ -33,6 +33,24 @@ commitment slot per hotkey, one implementation of each direction.
 the metagraph reader takes off a commitment, and refuses a second module that
 imports bittensor directly.
 
+**The v11 rewrite is now verified against the SDK and the chain, not just against
+its own tests.** Composing `Commitments.set_commitment` against finney's live
+metadata confirms the hand-built payload encodes correctly (pallet 18, call 0,
+the bytes in a `Raw<len>` variant), and pins down `MAX_RAW_FIELD_BYTES`: `Raw128`
+encodes, `Raw129` does not exist, so 128 is the codec's ceiling rather than a
+budget somebody chose. `submit_call` defaults to the coldkey, so `signer="hotkey"`
+is required and real; `SetWeights`, `execute`, `Wallet` and `Subtensor.block` all
+match how they are called.
+
+Reading a real metagraph (netuid 3, which uses commitments) corrected one thing
+the tests could not: **a submission is attributed to the hotkey on the commitment
+record, not to whoever holds its uid.** The record names the account that signed
+the write. Resolving the uid against the neuron list instead credits the current
+holder of that slot, so a uid recycled between the two reads pays a stranger for
+another miner's model. Unrevealed commit-reveal payloads are now skipped rather
+than parsed as malformed, and a failed write reports the chain's decoded error
+instead of a status line that usually says only "Extrinsic failed".
+
 **What a submission may import is now written down.** The sandbox binds the
 `signet` package read-only and puts it on the path, so submissions import from
 it, and the reference model does. That made it an interface, and it went

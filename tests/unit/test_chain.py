@@ -7,6 +7,7 @@ where the emissions nobody earned go.
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from signet.common.chain import (
+    MAX_RAW_FIELD_BYTES,
     MetagraphView,
     NeuronView,
     SubmissionRecord,
@@ -221,10 +223,18 @@ class TestCommitmentPath:
 
 
 class FakeGraph:
-    """The shape `subtensor.subnets.metagraph()` returns in the v11 SDK: neurons
-    with uid/hotkey, and every commitment inline, keyed by uid."""
+    """The shape `subtensor.subnets.metagraph()` really returns.
 
-    def __init__(self, neurons: dict[int, str], commitments: dict[int, str]):
+    Checked against finney netuid 3, which uses commitments: `commitments` is
+    keyed by **uid as an int**, and each `NeuronCommitment` carries `uid`,
+    `hotkey`, `block`, `data` (already decoded to `str`), `encrypted` and
+    `revealed`. The hotkey on the record is the account that signed the write,
+    which is why the readers attribute to it rather than to the neuron holding
+    that uid now.
+    """
+
+    def __init__(self, neurons: dict[int, str], commitments: dict[int, str],
+                 *, unrevealed: set[int] = frozenset()):
         self.block = 100
         self.owner_hotkey = "owner"
         self.neurons = [
@@ -232,7 +242,12 @@ class FakeGraph:
             for uid, hk in neurons.items()
         ]
         self.commitments = {
-            uid: SimpleNamespace(data=data, block=90) for uid, data in commitments.items()
+            uid: SimpleNamespace(
+                uid=uid, hotkey=neurons.get(uid, f"unregistered-{uid}"),
+                data=data, block=90,
+                encrypted=uid in unrevealed, revealed=[],
+            )
+            for uid, data in commitments.items()
         }
 
 
@@ -275,10 +290,28 @@ class TestRawCommitments:
         _, registered = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
         assert registered == {"owner", "alice", "bob", "carol"}
 
-    def test_a_commitment_from_a_uid_with_no_neuron_is_dropped(self):
-        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x", 9: "orphan"})
+    def test_a_payload_is_attributed_to_the_signer_not_to_the_uids_current_holder(self):
+        """A uid recycled between the neuron read and the commitment read would
+        otherwise credit whoever holds the slot now. The record names who signed."""
+        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x"})
+        graph.commitments[1].hotkey = "bob-who-actually-committed"
         payloads, _ = fetch_commitments(FakeSubtensor(graph), netuid=1)
-        assert payloads == {"alice": "x"}
+        assert payloads == {"bob-who-actually-committed": "x"}
+
+    def test_an_unrevealed_commit_reveal_payload_is_not_parsed_as_a_request(self):
+        """Commit-reveal timelock-encrypts the payload until the chain reveals it
+        at its drand round. There is nothing to read yet."""
+        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "ciphertext"},
+                          unrevealed={1})
+        payloads, registered = fetch_commitments(FakeSubtensor(graph), netuid=1)
+        assert payloads == {}
+        assert registered == {"alice"}
+
+    def test_a_commitment_with_no_hotkey_on_it_is_dropped(self):
+        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x"})
+        graph.commitments[1].hotkey = ""
+        payloads, _ = fetch_commitments(FakeSubtensor(graph), netuid=1)
+        assert payloads == {}
 
 
 class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
@@ -338,6 +371,57 @@ class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
             assert field in namespaces.NeuronCommitment.__annotations__, (
                 f"the commitment readers use record.{field}, absent from this SDK"
             )
+
+    def test_the_call_signature_the_module_composes_against(self):
+        """`CommitmentInfo` is `Any` in the generated calls, so the payload shape
+        is checked by the codec at compose time and nothing here can catch a
+        mistake in it. Verified once against finney's own metadata: the composed
+        call is pallet 18, call 0, and the payload lands in a `Raw<len>` variant
+        of the `Data` enum. Raw128 composes and Raw129 does not, which is where
+        MAX_RAW_FIELD_BYTES comes from: it is the codec's ceiling, not a
+        self-imposed budget.
+        """
+        calls = pytest.importorskip("bittensor._generated").calls
+        signature = inspect.signature(calls.Commitments.set_commitment)
+        assert list(signature.parameters) == ["netuid", "info"], (
+            "write_raw_commitment composes set_commitment(netuid=, info=)"
+        )
+        assert MAX_RAW_FIELD_BYTES == 128, (
+            "the Data enum stops at Raw128; a larger payload cannot be encoded at all"
+        )
+
+    def test_the_submit_path_takes_the_hotkey_signer(self):
+        """A commitment is a statement by the neuron. `submit_call` defaults to
+        the coldkey, so the signer has to be named, and the name has to be real."""
+        bt = pytest.importorskip("bittensor")
+        executor = pytest.importorskip("bittensor.executor")
+        parameters = inspect.signature(executor.Executor.submit_call).parameters
+        assert "signer" in parameters
+        assert parameters["signer"].default == "coldkey", (
+            "the default is what makes naming signer='hotkey' necessary"
+        )
+        assert hasattr(bt.Subtensor, "submit_call")
+
+    def test_the_result_fields_the_module_reads_are_real(self):
+        """`success`, `message` and `error` are read off every write result."""
+        executor = pytest.importorskip("bittensor.executor")
+        fields = executor.ExtrinsicResult.__dataclass_fields__
+        for name in ("success", "message", "error"):
+            assert name in fields, f"chain.py reads result.{name}"
+
+    def test_the_weights_intent_takes_what_the_module_passes(self):
+        bt = pytest.importorskip("bittensor")
+        parameters = inspect.signature(bt.SetWeights.__init__).parameters
+        for name in ("netuid", "uids", "weights", "version_key"):
+            assert name in parameters, f"submit_weights passes SetWeights({name}=...)"
+
+    def test_the_metagraph_read_includes_commitments_by_default(self):
+        """Both readers take the whole round from one call. If commitments stopped
+        being inline, a round would silently see no submissions at all."""
+        namespaces = pytest.importorskip("bittensor.namespaces")
+        parameters = inspect.signature(namespaces.NAMESPACES["subnets"].metagraph).parameters
+        assert "commitments" in parameters
+        assert parameters["commitments"].default is True
 
     def test_the_commitments_call_the_module_composes_exists(self):
         """There is no `set_commitment` intent, so the call is composed by hand

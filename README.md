@@ -89,6 +89,7 @@ layering is enforced by `tests/unit/test_layering.py`, not merely documented.
 ### Miner
 
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 signet miner commit --manifest manifest.json \
     --manifest-uri https://models.signtech.ai/<hotkey>/asl/v1/manifest.json --dry-run
@@ -111,6 +112,7 @@ See [docs/miner.md](docs/miner.md).
 
 ```bash
 sudo apt install bubblewrap ffmpeg   # the sandbox; there is no container runtime
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[validator]"
 signet validator provision           # install the environment submissions run in
 signet validator run --netuid <n> --once

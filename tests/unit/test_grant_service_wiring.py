@@ -104,7 +104,9 @@ class TestAChainFailureIsNotAnEmptyRound:
             block=1,
             owner_hotkey="owner",
             neurons=[SimpleNamespace(uid=0, hotkey="alice")],
-            commitments={0: SimpleNamespace(data="signet-grant/1|k", block=1)},
+            commitments={0: SimpleNamespace(uid=0, hotkey="alice", block=1,
+                                            data="signet-grant/1|k",
+                                            encrypted=False, revealed=[])},
         )
         reader = self.chain(
             SimpleNamespace(subnets=SimpleNamespace(metagraph=lambda netuid: graph))

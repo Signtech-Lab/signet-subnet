@@ -497,3 +497,23 @@ def test_the_documented_incident_categories_are_the_real_ones():
         f"documented but not real: {sorted(documented - incident.CATEGORIES)}; "
         f"real but undocumented: {sorted(incident.CATEGORIES - documented)}"
     )
+
+
+def test_every_extra_the_docs_tell_you_to_install_exists():
+    """`pip install -e ".[r2]"` on a name pyproject does not define fails with a
+    warning rather than an error, so the reader gets a working install that is
+    missing exactly the dependency the page was about to use."""
+    import tomllib
+
+    with open(ROOT / "pyproject.toml", "rb") as handle:
+        defined = set(tomllib.load(handle)["project"]["optional-dependencies"])
+
+    documented = set()
+    for path in DOCS:
+        for group in re.findall(r'pip install[^\n]*\[([a-z0-9,\s]+)\]', path.read_text(encoding="utf-8")):
+            documented.update(name.strip() for name in group.split(",") if name.strip())
+
+    assert documented, "no extras found in the docs; the check would be vacuous"
+    assert documented <= defined, (
+        f"the docs install extras pyproject does not define: {sorted(documented - defined)}"
+    )

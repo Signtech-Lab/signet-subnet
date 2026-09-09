@@ -131,6 +131,10 @@ def relock(profile: str, root: Path) -> int:
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.write_text(HEADER.format(profile=profile, python=version) + body, encoding="utf-8")
 
+    # The assets too: a relock that skipped them left an environment that failed
+    # its own --check, which is how this was found.
+    fetch_assets(root)
+
     digest = R.lock_digest(profile)
     print(f"\nwrote {lock}: {len(installed)} packages")
     print(f"pin this in constants.RUNTIME_PROFILES:\n    {digest}")

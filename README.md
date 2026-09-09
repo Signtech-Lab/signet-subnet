@@ -18,24 +18,15 @@ and one digest on chain. The validator supplies the environment it runs in.
 ## How a round works
 
 ```mermaid
-flowchart TD
-    A["Miner trains a model<br/>on its own hardware"] --> B["Uploads weights and signet_model.py<br/>to the subnet store"]
-    B --> C["Commits one manifest digest on chain"]
-    C --> D["Validator freezes commitments<br/>at round open"]
-    D --> E["Draws 300 private clips and commits<br/>the references before anything runs"]
-    E --> F["Fetches the model and verifies<br/>every file against its declared SHA-256"]
-    F --> G["Runs it in a sandbox:<br/>no network, 40 GiB on one GPU"]
-    G --> H["Raw mp4 in, one English sentence per clip out"]
-    H --> I["Scores 0.70 translation + 0.30 generalization"]
-    I --> J{"Grounding gate:<br/>canary chrF ratio >= 1.25"}
-    J -->|below the floor| K["Rejected, R14, earns nothing"]
-    J -->|at or above| L["Ranked, emissions computed"]
-    L --> M["Publishes the round record and<br/>an audit bundle anyone can verify"]
-    M --> N["Sets weights on chain"]
+flowchart LR
+    A["Miner trains<br/>a model"] --> B["Commits one<br/>digest on chain"]
+    B --> C["Validator runs it<br/>offline, no network"]
+    C --> D["Scores the English<br/>on private clips"]
+    D --> E["Sets weights<br/>on chain"]
 ```
 
-The miner does no work after step three. There is no endpoint to keep up, and
-nothing about the submission changes between the commitment and the score.
+The miner does no work after the commitment. There is no endpoint to keep up,
+and nothing about the submission changes between the digest and the score.
 
 ## Why it is built this way
 

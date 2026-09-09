@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import shutil
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,9 +48,27 @@ class ArtifactFetcher:
     #: Per-file read timeout. Operational, not consensus.
     timeout_seconds: int = 300
 
+    #: One lock per cache entry, shared by every fetcher in the process.
+    #:
+    #: A round scores submissions concurrently, and the cache is keyed by the
+    #: model rather than by the miner, so two hotkeys submitting the same model
+    #: resolve to the same directory. That is not an edge case: it is the
+    #: duplicate submission the R15 rule exists for, so it is expected traffic.
+    #: Without this the two downloads interleave into the same files, the hash
+    #: check then fails, and *both* miners are rejected for a race inside the
+    #: validator. Downloading twice would only waste bandwidth; corrupting the
+    #: file costs somebody a round.
+    _entry_locks: dict[Path, threading.Lock] = {}
+    _registry_lock = threading.Lock()
+
     def __init__(self, cache_dir: Path):
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def _lock_for(cls, target: Path) -> threading.Lock:
+        with cls._registry_lock:
+            return cls._entry_locks.setdefault(target, threading.Lock())
 
     def _cache_path(self, manifest: Manifest) -> Path:
         # Keyed by provider, repo, revision *and the declared file set*. The
@@ -71,8 +90,13 @@ class ArtifactFetcher:
         target = self._cache_path(manifest)
 
         try:
-            if not self._is_complete(target, manifest):
-                self._download(manifest, target)
+            # Held across the completeness check as well as the download: two
+            # threads that both saw an incomplete cache would otherwise both
+            # download into it. The second caller finds the entry complete and
+            # falls straight through to hashing.
+            with self._lock_for(target):
+                if not self._is_complete(target, manifest):
+                    self._download(manifest, target)
             verdicts.append(gates.gate_weights_reachable(True))
         except FetchError as exc:
             verdicts.append(gates.gate_weights_reachable(False, exc.detail))

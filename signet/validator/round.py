@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import logging
 import os
+import queue
 import shutil
-from dataclasses import dataclass, field
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, is_dataclass, replace
 from pathlib import Path
 
 from signet.audit.bundle import corpus_commitment
@@ -157,6 +160,8 @@ class RoundRunner:
         workdir: Path,
         clips_root: Path,
         with_bleurt: bool = True,
+        concurrency: int | None = None,
+        slots: list[SandboxExecutor] | None = None,
     ):
         self.corpus = corpus
         self.executor = executor
@@ -170,6 +175,65 @@ class RoundRunner:
         #: the round record.
         self._runtimes: dict[str, str] = {}
 
+        #: Submissions executed at once, one GPU each.
+        #:
+        #: Execution dominates a round: model load, a two-run determinism
+        #: fixture and 300 clips run into minutes per submission, while scoring
+        #: the output takes seconds. A validator with four cards and one
+        #: submission per card finishes a round in roughly a quarter of the
+        #: time, and throughput is what bounds a round at 64 submissions.
+        #:
+        #: The protocol gives a submission ``SUBMISSION_GPU_COUNT`` GPUs, so the
+        #: slots are the host's cards divided by that. Each slot gets its own
+        #: executor pinned to its own cards: two submissions must never land on
+        #: one card, or each sees less memory than the budget promised and the
+        #: verdicts stop being about the models.
+        self._slots = list(slots) if slots else self._build_slots(concurrency)
+
+        #: Metric computation is serialised regardless of concurrency. BLEURT is
+        #: one cached CUDA model shared by the process, and driving a single
+        #: torch module from several threads is not something to assume is safe
+        #: when the output is a consensus number. Scoring is seconds against
+        #: minutes of execution, so serialising it costs almost nothing.
+        self._metric_lock = threading.Lock()
+        self._runtime_lock = threading.Lock()
+
+    def _build_slots(self, concurrency: int | None) -> list[SandboxExecutor]:
+        """One executor per concurrent submission, each pinned to its own cards.
+
+        Only a real sandbox can be pinned to a card, so a caller that supplied
+        something else, a stub in a test, a wrapper of its own, gets exactly
+        what it supplied and a serial round. Splitting an executor this code
+        does not understand across GPUs would be guessing.
+        """
+        import glob
+
+        if not isinstance(self.executor, SandboxExecutor) or not is_dataclass(
+            self.executor.config
+        ):
+            return [self.executor]
+
+        cards = sorted(
+            int(path.rsplit("nvidia", 1)[1]) for path in glob.glob("/dev/nvidia[0-9]*")
+        )
+        per = max(1, C.SUBMISSION_GPU_COUNT)
+        available = len(cards) // per
+        wanted = available if concurrency is None else max(1, concurrency)
+        slots_wanted = max(1, min(wanted, available)) if available else 1
+
+        if not cards or slots_wanted <= 1:
+            # One slot: the executor the caller supplied, with whatever device
+            # selection it was configured with.
+            return [self.executor]
+
+        base = self.executor.config
+        slots = []
+        for index in range(slots_wanted):
+            devices = ",".join(str(c) for c in cards[index * per:(index + 1) * per])
+            slots.append(SandboxExecutor(replace(base, gpu_devices=devices)))
+        log.info("scoring %d submissions at a time, one per GPU slot", len(slots))
+        return slots
+
     def _record_runtime(self, profile: str, root: Path) -> None:
         """Note what this host's copy of a runtime profile actually contains.
 
@@ -177,13 +241,14 @@ class RoundRunner:
         a round that ran fine. It is recorded evidence, not a gate: the gate is
         ``ensure_runtime``, which already refused anything that did not verify.
         """
-        if profile in self._runtimes:
-            return
-        try:
-            self._runtimes[profile] = runtime_env.environment_digest(root)
-        except Exception as exc:  # pragma: no cover - depends on the host
-            self._runtimes[profile] = f"unavailable: {type(exc).__name__}"
-            log.warning("could not digest runtime %s: %s", profile, exc)
+        with self._runtime_lock:
+            if profile in self._runtimes:
+                return
+            try:
+                self._runtimes[profile] = runtime_env.environment_digest(root)
+            except Exception as exc:  # pragma: no cover - depends on the host
+                self._runtimes[profile] = f"unavailable: {type(exc).__name__}"
+                log.warning("could not digest runtime %s: %s", profile, exc)
 
     def round_dir(self, round_id: int) -> Path:
         return self.workdir / f"round_{round_id:06d}"
@@ -280,24 +345,56 @@ class RoundRunner:
         clips_dir = self.stage_clips(round_id, draw)
         self.stage_fixture(round_id, draw)
 
-        for hotkey, manifest in sorted(manifests.items()):
+        # Submissions run concurrently, one per GPU slot, because execution is
+        # what a round costs. Nothing about the *result* depends on that: each
+        # submission is scored from its own output against the same draw and the
+        # same round_id, the scores are put back in hotkey order below, and the
+        # metric calls are serialised. A round scored on four slots and the same
+        # round scored on one produce the same record.
+        ordered = sorted(manifests.items())
+        available = queue.SimpleQueue()
+        for slot in self._slots:
+            available.put(slot)
+
+        def score_one(item: tuple[str, Manifest]) -> SubmissionScore:
+            hotkey, manifest = item
+            slot = available.get()
             try:
-                score = self._score_one(round_id, hotkey, manifest, draw, clips_dir)
+                return self._score_one(round_id, hotkey, manifest, draw, clips_dir, slot)
             except Exception as exc:  # one submission must never void a round
                 log.exception("scoring %s failed", hotkey)
-                score = SubmissionScore(
+                return SubmissionScore(
                     hotkey=hotkey, rejected=True, rejection_code="R13",
                     rejection_detail=f"validator error: {type(exc).__name__}: {exc}",
                 )
-            result.scores.append(score)
-            # A failure that indicts this validator: its runtime, its disk, its
-            # own exceptions: must not be charged to the miner. Emissions
-            # exclude every rejected submission, so publishing R13 against one
-            # would take a round's pay for an operator's bad night. The round
-            # abstains instead and sets no weights.
+            finally:
+                available.put(slot)
+
+        if len(self._slots) == 1:
+            scores = [score_one(item) for item in ordered]
+        else:
+            with ThreadPoolExecutor(max_workers=len(self._slots)) as pool:
+                scores = list(pool.map(score_one, ordered))
+
+        # Hotkey order before anything reads them: which submission finished
+        # first must not reach the published record. Sorted on the score's own
+        # hotkey rather than by position, so this holds however the results
+        # arrive; pairing them positionally would silently mislabel every score
+        # the day someone switches to as_completed.
+        result.scores = sorted(scores, key=lambda score: score.hotkey)
+
+        # A failure that indicts this validator: its runtime, its disk, its
+        # own exceptions: must not be charged to the miner. Emissions
+        # exclude every rejected submission, so publishing R13 against one
+        # would take a round's pay for an operator's bad night. The round
+        # abstains instead and sets no weights. Decided after the fact and in
+        # hotkey order, so which submission is named does not depend on which
+        # slot happened to finish first.
+        for score in result.scores:
             if score.rejection_code in gates.INFRASTRUCTURE_CODES:
                 result.abstained = True
-                result.abstain_reason = f"{hotkey}: {score.rejection_detail}"
+                result.abstain_reason = f"{score.hotkey}: {score.rejection_detail}"
+                break
 
         # One model earns one rank. Submitting the same model under several
         # hotkeys would otherwise take ranks 1, 2 and 3 and roughly double the
@@ -373,9 +470,11 @@ class RoundRunner:
         manifest: Manifest,
         draw: RoundDraw,
         clips_dir: Path,
+        executor: SandboxExecutor | None = None,
     ) -> SubmissionScore:
         from signet.validator.fetch import ArtifactFetcher
 
+        executor = executor or self.executor
         score = SubmissionScore(hotkey=hotkey)
         verdicts: list[GateVerdict] = list(gates.admission_gates(manifest))
         if (failure := gates.first_failure(verdicts)) is not None:
@@ -391,8 +490,8 @@ class RoundRunner:
         # asked for. A host that has not provisioned it, or whose copy does not
         # match the pinned lock, indicts this validator and not the submission,
         # so it raises into the round's infrastructure path.
-        runtime = self.executor.config.runtime_for(manifest.model.runtime)
-        available, detail = self.executor.ensure_runtime(manifest.model.runtime)
+        runtime = executor.config.runtime_for(manifest.model.runtime)
+        available, detail = executor.ensure_runtime(manifest.model.runtime)
         if not available:
             raise RuntimeError(f"runtime {manifest.model.runtime!r} unusable: {detail}")
         verdicts.append(gates.gate_runtime_available(True, f"{manifest.model.runtime}: {detail}"))
@@ -404,7 +503,7 @@ class RoundRunner:
         # Load the model once, in the runtime it will translate in, and count
         # what it loaded by traversal. The manifest's figure is only checked
         # against this, never trusted.
-        counted, count_detail, model_fault = self.executor.run_parameter_count(
+        counted, count_detail, model_fault = executor.run_parameter_count(
             runtime, model_dir, entry, scratch, manifest.declared_seed,
         )
         if counted is None:
@@ -422,7 +521,7 @@ class RoundRunner:
             return _reject(score, verdicts, failure)
 
         fixture_dir = self.round_dir(round_id) / "fixture"
-        deterministic, detail = self.executor.run_determinism_fixture(
+        deterministic, detail = executor.run_determinism_fixture(
             runtime, model_dir, entry, fixture_dir, scratch,
             manifest.declared_seed,
             video_seconds=sum(c.duration_seconds for c in draw.all_clips()[:C.DETERMINISM_FIXTURE_CLIPS]),
@@ -432,7 +531,7 @@ class RoundRunner:
             return _reject(score, verdicts, failure)
 
         video_seconds = draw.total_video_seconds()
-        execution = self.executor.run(
+        execution = executor.run(
             runtime, model_dir, entry, clips_dir, scratch / "out",
             manifest.declared_seed, video_seconds,
         )
@@ -442,7 +541,7 @@ class RoundRunner:
             # failure is published as R13.
             log.warning("%s: execution failed (%s); retrying once",
                         hotkey, "; ".join(execution.diagnostics))
-            execution = self.executor.run(
+            execution = executor.run(
                 runtime, model_dir, entry, clips_dir, scratch / "out",
                 manifest.declared_seed, video_seconds,
             )
@@ -467,9 +566,14 @@ class RoundRunner:
         score.output_digest = output_digest(
             {cid: p.translation for cid, p in predictions.items()}
         )
-        score.slices = score_predictions(predictions, draw, round_id, self.with_bleurt)
-        score.per_clip = per_clip_scores(predictions, draw, self.with_bleurt)
-        composite(score)
+        # Serialised: BLEURT is one cached CUDA model shared by the process, and
+        # a consensus number is not the place to assume a torch module is safe
+        # to drive from several threads. Seconds of work against minutes of
+        # execution, so the round still parallelises where it matters.
+        with self._metric_lock:
+            score.slices = score_predictions(predictions, draw, round_id, self.with_bleurt)
+            score.per_clip = per_clip_scores(predictions, draw, self.with_bleurt)
+            composite(score)
 
         grounding = gates.gate_grounding(score.grounding_ratio_canary)
         verdicts.append(grounding)

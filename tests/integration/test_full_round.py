@@ -13,6 +13,7 @@ it, or a rejection path that leaves a submission scoreable.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,14 @@ class FakeExecutor:
         self.runs.append(hotkey)
         self.runtimes.append(runtime)
         style = self.behaviour.get(hotkey, "perfect")
+
+        if style == "slow":
+            # Finishes last whatever order it was submitted in, so a record
+            # built from completion order comes out different from one built in
+            # hotkey order. Without this the concurrency tests pass whether or
+            # not the ordering is actually pinned.
+            time.sleep(0.4)
+            style = "perfect"
 
         if style == "crashes_once" and hotkey not in self.crashed_once:
             # A host-side crash: no output written, which is what the round
@@ -333,3 +342,69 @@ class TestExecutionRetry:
             "the retry executed a different runtime than the first attempt"
         )
         assert executor.runtimes[0] is not None
+
+
+class TestConcurrentScoring:
+    """A round scored on several GPU slots must publish the same record as one
+    scored on a single slot.
+
+    Execution is what a round costs, so submissions run concurrently, one per
+    GPU. Nothing about the *result* may depend on that: each submission is
+    scored from its own output against the same draw and the same round_id, and
+    completion order must not reach the record. This is the test that would
+    catch it if it did.
+    """
+
+    def _record(self, round_setup, behaviour, slots):
+        import copy
+
+        corpus, clips_root, references, tmp_path = round_setup
+        # A draw records itself in the corpus history, so the second run would
+        # otherwise draw different clips and the comparison would be measuring
+        # the corpus rather than the concurrency.
+        corpus = copy.deepcopy(corpus)
+        executor = FakeExecutor(behaviour)
+        executor.references = references
+        manifests = {hk: manifest_for(hk) for hk in behaviour}
+        executor.declared = {hk: m.declaration.total_parameters for hk, m in manifests.items()}
+        runner = RoundRunner(
+            corpus=corpus, executor=executor, workdir=tmp_path / f"state{slots}",
+            clips_root=clips_root, with_bleurt=False,
+            slots=[executor] * slots,
+        )
+        return runner.run(round_id=1, manifests=manifests)
+
+    def test_four_slots_and_one_slot_produce_the_same_record(self, round_setup):
+        behaviour = {"alice": "perfect", "bob": "bluffer",
+                     "carol": "near_perfect", "dave": "perfect"}
+        serial = self._record(round_setup, behaviour, slots=1)
+        parallel = self._record(round_setup, behaviour, slots=4)
+
+        assert [s.hotkey for s in parallel.scores] == [s.hotkey for s in serial.scores]
+        assert parallel.to_dict()["submissions"] == serial.to_dict()["submissions"]
+        assert parallel.weights == serial.weights
+        assert parallel.leader == serial.leader
+        assert parallel.corpus_commitment == serial.corpus_commitment
+
+    def test_scores_come_back_in_hotkey_order_not_completion_order(self, round_setup):
+        """`alpha` is deliberately the slowest, so it finishes last while sorting
+        first. A record assembled from completion order would put it at the end."""
+        behaviour = {"alpha": "slow", "mid": "bluffer", "zeta": "perfect"}
+        result = self._record(round_setup, behaviour, slots=3)
+        hotkeys = [s.hotkey for s in result.scores]
+        assert hotkeys == ["alpha", "mid", "zeta"], hotkeys
+        assert result.scores[0].hotkey == "alpha"
+
+    def test_an_abstention_names_the_same_submission_whatever_finishes_first(
+        self, round_setup
+    ):
+        """Two infrastructure failures in one round: which one is named must be
+        the first in hotkey order, not whichever slot lost the race."""
+        # alice is the slowest of the two failures, so whichever finishes first
+        # is not the one hotkey order names.
+        behaviour = {"alice": "uncountable", "bob": "uncountable", "carol": "slow"}
+        for slots in (1, 3):
+            result = self._record(round_setup, behaviour, slots=slots)
+            assert result.abstained
+            assert result.abstain_reason.startswith("alice:"), result.abstain_reason
+

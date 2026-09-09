@@ -1,0 +1,28 @@
+# What this profile is for: the direct dependencies, chosen and reviewed.
+# `requirements.lock` beside it is the full transitive closure resolved from
+# this file, and it is the lock, not this file, that validators install and that
+# `constants.RUNTIME_PROFILES` pins.
+#
+# Pinned exactly. A floating dependency is a determinism risk: a patch release
+# that changes a default tokenisation or a sampling path turns two runs of the
+# same weights into an R06 rejection.
+#
+# This profile exists because torch2.4-transformers4.44 cannot load the model
+# families miners are actually training. transformers 4.44 raises ImportError on
+# Qwen3VLForConditionalGeneration, so a Qwen3-VL submission could not be scored
+# at all under that profile.
+torch==2.14.0
+# Not optional: the Qwen3-VL video processor refuses to load without it, so a
+# video-LLM submission fails at load rather than at inference.
+torchvision==0.29.0
+transformers==5.16.1
+accelerate==1.13.0
+sentencepiece==0.2.0
+protobuf==6.33.1
+mediapipe==1.0.1
+opencv-python-headless==5.0.0.93
+numpy==2.5.2
+onnx==1.20.0
+# A decoder for raw mp4. opencv can decode too, but PyAV is what the measured
+# runs used and it does not depend on the system ffmpeg build.
+av==17.1.0

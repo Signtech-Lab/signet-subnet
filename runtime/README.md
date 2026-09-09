@@ -1,6 +1,12 @@
 # Runtime environments
 
-One directory per runtime profile. A profile is the environment every submission
+One directory per runtime profile. Two are offered:
+
+| Profile | For |
+|---|---|
+| `torch2.14-transformers5.16` | The default. torch 2.14 and transformers 5.16, which load the Qwen3-VL and LLaVA-NeXT-Video families. |
+| `torch2.4-transformers4.44` | The original. Kept because submissions may name it; transformers 4.44 cannot load anything newer than mid-2024. |
+ A profile is the environment every submission
 that names it executes in: the validator provisions it, binds it read-only into
 the sandbox, and runs its interpreter. A miner names a profile and contributes
 nothing to it.

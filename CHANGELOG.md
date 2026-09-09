@@ -10,6 +10,49 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Spec 8 - a runtime that can load current models, and rounds that use the whole box
+
+**Breaking for validators.** A new runtime profile is offered and becomes the
+default, so a validator on spec 7 rejects any submission naming it. No miner
+resubmits: the older profile is still offered and still works.
+
+**torch2.4-transformers4.44 could not load the models miners are training.**
+transformers 4.44 raises ImportError on `Qwen3VLForConditionalGeneration`, so a
+Qwen3-VL submission was unscoreable rather than merely slow, and the same is true
+of anything newer than mid-2024. `torch2.14-transformers5.16` is added alongside
+it: torch 2.14, transformers 5.16.1, and torchvision, which the Qwen3-VL video
+processor refuses to start without. Verified by loading the dense and MoE Qwen3-VL
+classes and LLaVA-NeXT-Video inside it. The old profile stays offered; a miner
+who wants it names it.
+
+**A round now scores submissions concurrently, one per GPU.** Execution is what a
+round costs: model load, a two-run determinism fixture and 300 clips run into
+minutes per submission, while scoring the output takes seconds. A validator with
+four cards previously used one and left three idle. Measured on the reference
+box, four sandboxes running at once, each seeing exactly one card: 2.5 seconds
+against 10 serial.
+
+Nothing about the result changes, and that is tested rather than asserted. The
+same round scored on one slot and on four produces the same record: same scores,
+same weights, same leader, same corpus commitment. Scores are put back in hotkey
+order on the score's own hotkey rather than by position, an abstention names the
+first failure in hotkey order rather than whichever slot lost the race, and the
+metric calls are serialised behind a lock because BLEURT is one cached CUDA model
+and a consensus number is not the place to assume a torch module is safe to drive
+from several threads. Serialising it costs seconds against minutes.
+
+Two things had to be fixed for it to be safe:
+
+The artifact cache is keyed by the model, not the miner, so two hotkeys
+submitting the same model resolve to the same directory. That is not an edge
+case, it is the duplicate submission the R15 rule exists for. Concurrent
+downloads would have interleaved into the same files, the hash check would then
+have failed, and *both* miners would have been rejected for a race inside the
+validator. Downloads are now serialised per cache entry.
+
+`--relock` built an environment and never fetched its pinned assets, leaving one
+that failed its own `--check`. It fetches them now.
+
 ## Spec 7: the VRAM budget is enforced, and says how many cards
 
 **Breaking for validators.** The budget goes from 80 GiB to **40 GiB on exactly

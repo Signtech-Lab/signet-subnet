@@ -1,4 +1,8 @@
-# Signet
+<p align="center">
+  <img src="assets/signet-logo.png" alt="Signet" width="120">
+</p>
+
+<h1 align="center">Signet</h1>
 
 **The sign-language translation subnet.** Miners train American Sign Language ->
 English models and publish frozen artifacts. Validators execute those artifacts

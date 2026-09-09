@@ -132,9 +132,14 @@ jobs:
           sandbox = ex.SandboxExecutor(ex.SandboxConfig(
               scratch_bytes=512 << 20, memory_limit_bytes=8 << 30, cpu_limit=2,
           ))
-          runtime = sandbox.config.runtime_for("torch2.4-transformers4.44")
-          ok, detail = sandbox.ensure_runtime("torch2.4-transformers4.44")
-          print("runtime:", ok, detail)
+          # The default, not a name spelled out here: the profile a validator
+          # provisions is whatever constants say, and hard-coding it made this
+          # step look for one that had not been installed.
+          from signet.common import constants as C
+          profile = C.DEFAULT_RUNTIME
+          runtime = sandbox.config.runtime_for(profile)
+          ok, detail = sandbox.ensure_runtime(profile)
+          print("runtime:", profile, ok, detail)
           if not ok:
               raise SystemExit(detail)
 

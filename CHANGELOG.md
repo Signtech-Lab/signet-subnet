@@ -38,15 +38,26 @@ measured rather than assumed:
 | `--user <uid:gid>` | the namespace's mapped root, which *is* that uid on disk |
 
 The network namespace comes from the launcher rather than from bubblewrap, which
-matters on more hosts than it sounds like: bubblewrap brings loopback *up* when
-it unshares the network itself, that needs `CAP_NET_ADMIN` inside the namespace,
-and a host with `kernel.apparmor_restrict_unprivileged_userns=1` — the Ubuntu
-24.04 default — refuses it. `unshare --net` needs no capability and leaves
-loopback down, which is what an offline sandbox wants anyway. The validator's
-preflight now builds the entire arrangement before a round depends on it, rather
-than checking that `unshare` alone works: the earlier check passed on a host
-where every submission would then have failed, which is a validator-side fault
-charged to nobody but abstains every round.
+needs one capability fewer: bubblewrap brings loopback *up* when it unshares the
+network itself and that requires `CAP_NET_ADMIN` inside the namespace, while
+`unshare --net` requires none and leaves loopback down — which is what an offline
+sandbox wants anyway.
+
+**A validator needs unprivileged user namespaces permitted, and on Ubuntu 24.04
+they are not by default.** Measured on a 24.04 host with
+`kernel.apparmor_restrict_unprivileged_userns=1` and no bubblewrap AppArmor
+profile loaded: `unshare --user --map-root-user` cannot write `uid_map`,
+`bwrap --unshare-all` cannot bring loopback up, and `bwrap` without any network
+unshare cannot set up a uid map either. No arrangement of these tools works under
+that policy — this is a host requirement, not something a sandbox design can route
+around. An operator either sets that sysctl to 0 or loads an AppArmor profile
+permitting it.
+
+The validator's preflight now builds the entire arrangement before a round
+depends on it, rather than checking that `unshare` alone works, and names both of
+those settings when it refuses. The earlier check passed on hosts where every
+submission would then have failed — a validator-side fault, so charged to no
+miner, but abstaining every round.
 
 **One property is stronger.** The sandbox root is assembled from `/usr` and
 nothing else, so the validator's home directory, `state/`, its wallet and the

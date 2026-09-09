@@ -373,3 +373,46 @@ def test_the_sandbox_needs_only_tools_min_compute_asks_for():
         assert any(word in declared for word in source.split()), (
             f"the executor requires {tool!r} but min_compute.yml does not ask for it"
         )
+
+
+def test_a_runtime_built_from_a_non_system_interpreter_still_resolves(tmp_path):
+    """A virtual environment is not self-contained. `bin/python3` is a symlink to
+    the interpreter it was built from and the standard library is found through
+    `pyvenv.cfg`, so a runtime provisioned with pyenv, conda or a hosted tool
+    cache has neither inside a sandbox rooted at /usr.
+
+    The failure is `execvp .../bin/python3: No such file or directory`, which
+    reads as a missing file rather than a missing mount. Found in CI, where the
+    runner's python came from /opt/hostedtoolcache.
+    """
+    prefix = tmp_path / "hostedtoolcache" / "Python" / "3.10.21" / "x64"
+    (prefix / "bin").mkdir(parents=True)
+    root = tmp_path / "runtime"
+    (root / "env").mkdir(parents=True)
+    (root / "env" / "pyvenv.cfg").write_text(
+        f"home = {prefix}/bin\nversion = 3.10.21\n", encoding="utf-8"
+    )
+    assert ex._interpreter_binds(root) == ["--ro-bind", str(prefix), str(prefix)]
+
+
+def test_a_system_interpreter_needs_no_extra_bind(tmp_path):
+    """The common case adds nothing: /usr is already the sandbox root."""
+    root = tmp_path / "runtime"
+    (root / "env").mkdir(parents=True)
+    (root / "env" / "pyvenv.cfg").write_text(
+        "home = /usr/bin\nversion = 3.10.12\n", encoding="utf-8"
+    )
+    assert ex._interpreter_binds(root) == []
+
+
+def test_a_runtime_whose_interpreter_is_gone_is_refused_not_run(tmp_path):
+    """Deleting the interpreter a runtime was built from is an operator error
+    with a fix. Discovering it as ENOENT inside the sandbox is the same error
+    with the fix hidden."""
+    root = tmp_path / "runtime"
+    (root / "env").mkdir(parents=True)
+    (root / "env" / "pyvenv.cfg").write_text(
+        "home = /nonexistent/python/bin\nversion = 3.10.0\n", encoding="utf-8"
+    )
+    with pytest.raises(ex.SandboxUnavailable, match="does not exist"):
+        ex._interpreter_binds(root)

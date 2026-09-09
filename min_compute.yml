@@ -52,8 +52,15 @@ validator:
     - bubblewrap                # >= 0.5; provides bwrap
     - util-linux                # provides unshare
     - ffmpeg
-    # Unprivileged user namespaces must be permitted. Enabled by default on
-    # mainstream kernels; some hardened configurations disable them, and a
-    # validator cannot isolate a submission without them. The validator checks
-    # this at startup and refuses to run rather than scoring unisolated code.
-    - "kernel: unprivileged user namespaces enabled"
+    # Unprivileged user namespaces must be permitted, and this is the one
+    # requirement an operator is most likely to trip over. Measured on Ubuntu
+    # 24.04, which ships kernel.apparmor_restrict_unprivileged_userns=1: no
+    # combination of unshare and bwrap can create a mapped user namespace under
+    # that policy, so no submission can be isolated. Either
+    #
+    #   sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    #
+    # or load an AppArmor profile that permits it. Ubuntu 22.04 needs neither.
+    # The validator checks the whole arrangement at startup and refuses to run
+    # rather than scoring unisolated code.
+    - "kernel: unprivileged user namespaces permitted (see note above)"

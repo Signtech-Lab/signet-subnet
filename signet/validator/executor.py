@@ -279,6 +279,49 @@ def _root_binds() -> list[str]:
     return argv
 
 
+def _interpreter_binds(runtime: Path) -> list[str]:
+    """Bind what the runtime's interpreter needs and the system root does not cover.
+
+    A virtual environment is not self-contained: ``bin/python3`` is usually a
+    symlink to the interpreter it was built from, and the standard library is
+    found through ``pyvenv.cfg``'s ``home`` rather than copied in. When that
+    interpreter is the distribution's, ``home`` is under ``/usr`` and the sandbox
+    already has it. When it is not — pyenv, conda, a hosted tool cache — nothing
+    in the sandbox resolves, and the failure is
+    ``execvp .../bin/python3: No such file or directory``, which reads as a
+    missing file rather than a missing mount.
+
+    So the base prefix is bound when it falls outside what is already there. It is
+    the one host path the sandbox may expose, it holds a Python installation and
+    nothing private, and ``_scrub`` keeps it out of anything published.
+    """
+    config = Path(runtime) / runtime_env.ENV_SUBDIR / "pyvenv.cfg"
+    try:
+        text = config.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    home = ""
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "home":
+            home = value.strip()
+    if not home:
+        return []
+    # `home` is the directory holding the interpreter; the installation is its
+    # parent, which is where the standard library lives.
+    base = Path(home).resolve()
+    prefix = base.parent if base.name == "bin" else base
+    covered = _SYSTEM_BINDS + ("/opt/signet-runtime",)
+    if any(str(prefix) == root or str(prefix).startswith(root + "/") for root in covered):
+        return []
+    if not prefix.is_dir():
+        raise SandboxUnavailable(
+            f"the runtime's interpreter was built from {prefix}, which does not "
+            "exist any more. Re-provision with scripts/provision_runtime.py"
+        )
+    return ["--ro-bind", str(prefix), str(prefix)]
+
+
 def _etc_overlays() -> list[str]:
     """Host files bound over the placeholders inside the read-only ``/etc``.
 
@@ -496,6 +539,7 @@ class SandboxExecutor:
             # store credentials and the wallet path.
             "--clearenv",
             *_root_binds(),
+            *_interpreter_binds(runtime),
             *etc_binds,
             *_etc_overlays(),
             "--proc", "/proc",
@@ -585,6 +629,11 @@ class SandboxExecutor:
             "LANG": "C.UTF-8",
         }
 
+    def _interpreter_prefix(self, runtime: Path) -> str:
+        """The base prefix bound for this runtime, or "" when none was needed."""
+        binds = _interpreter_binds(runtime)
+        return binds[1] if binds else ""
+
     def _scrub(self, text: str, paths: dict[str, str]) -> str:
         """Replace host paths with their sandbox equivalents.
 
@@ -650,6 +699,7 @@ class SandboxExecutor:
             str(Path(clips_dir).resolve()): CLIPS_MOUNT,
             str(output_dir): OUTPUT_MOUNT,
             str(Path(runtime).resolve()): RUNTIME_MOUNT,
+            self._interpreter_prefix(runtime): "<python>",
         }
         timeout = self.timeout_for(video_seconds)
         exit_code, stdout, stderr, timed_out, elapsed = self._run_sandbox(argv, timeout, scrub)
@@ -696,6 +746,7 @@ class SandboxExecutor:
             str(Path(model_dir).resolve()): MODEL_MOUNT,
             str(output_dir): OUTPUT_MOUNT,
             str(Path(runtime).resolve()): RUNTIME_MOUNT,
+            self._interpreter_prefix(runtime): "<python>",
         }
         exit_code, _stdout, stderr, timed_out, _elapsed = self._run_sandbox(
             argv, self.config.timeout_seconds, scrub

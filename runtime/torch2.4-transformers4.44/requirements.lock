@@ -55,7 +55,6 @@ regex==2026.9.3
 requests==2.34.2
 safetensors==0.8.0
 sentencepiece==0.2.0
-signet-subnet==0.1.0
 six==1.17.0
 sounddevice==0.5.6
 sympy==1.14.0

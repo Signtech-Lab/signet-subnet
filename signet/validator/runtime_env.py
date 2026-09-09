@@ -215,8 +215,16 @@ def installed_packages(root: Path) -> dict[str, str]:
         "print(json.dumps({d.metadata['Name']: d.version for d in distributions()"
         " if d.metadata['Name']}))"
     )
+    # -I is load-bearing, not hygiene. Without it the working directory and
+    # PYTHONPATH are on sys.path, so `importlib.metadata` reports anything with a
+    # dist-info or egg-info lying around the caller's cwd as installed in the
+    # runtime. It put `signet-subnet` into the first lock this repository
+    # generated, and no local check caught it: the lock and the installed set
+    # were both read the same wrong way, so they agreed with each other. CI
+    # caught it, by trying to install the lock somewhere else.
     proc = subprocess.run(
-        [str(python), "-c", probe], capture_output=True, text=True, timeout=300
+        [str(python), "-I", "-c", probe],
+        capture_output=True, text=True, timeout=300, cwd="/",
     )
     if proc.returncode != 0:
         raise RuntimeEnvError(

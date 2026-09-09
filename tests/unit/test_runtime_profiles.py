@@ -138,3 +138,25 @@ def test_the_lock_is_reachable_from_the_installed_package():
         f"no runtime directory at {runtime_env.RUNTIME_DIR}"
     )
     assert Path(runtime_env.lock_path(C.DEFAULT_RUNTIME)).is_file()
+
+
+def test_no_lock_contains_the_subnet_package_or_a_local_project():
+    """The runtime is the environment a submission runs in; the subnet package is
+    bound into the sandbox as a directory, deliberately, so the validator's own
+    current code is what a submission imports.
+
+    This exists because the first lock this repository generated contained
+    `signet-subnet==0.1.0`. `installed_packages` probed the runtime with
+    `python -c`, which puts the working directory on `sys.path`, so
+    `importlib.metadata` reported the repository's own egg-info as a package
+    installed in the runtime. Nothing local caught it: the lock and the installed
+    set were read through the same function, so they agreed. It failed the moment
+    CI tried to install the lock on a machine where no such distribution exists.
+    """
+    for profile in C.RUNTIME_PROFILES:
+        packages = runtime_env.locked_packages(profile)
+        assert "signet-subnet" not in packages, (
+            f"the {profile!r} lock pins signet-subnet, which is not on any index; "
+            "provisioning fails everywhere except the machine that generated it"
+        )
+        assert "signet" not in packages

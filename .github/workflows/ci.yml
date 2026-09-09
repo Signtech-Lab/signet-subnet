@@ -28,7 +28,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,scoring]" -c constraints.txt
+          pip install -e ".[dev,scoring,r2]" -c constraints.txt
 
       - name: Lint
         run: ruff check .
@@ -79,9 +79,14 @@ jobs:
       - name: The sandbox tools a validator needs
         run: sudo apt-get update && sudo apt-get install -y bubblewrap ffmpeg
 
+      # `signet` is a console script, so it exists only once the package is
+      # installed. This job used to call the file by path and did not need it;
+      # calling the documented command means the install is part of what is
+      # tested, which is the failure an operator hits first.
       - name: Provision the runtime from its lock, then verify what installed
         run: |
           python3 -m pip install --upgrade pip
+          python3 -m pip install -e . -c constraints.txt
           signet validator provision
 
       # Verifying separately from provisioning is the point: --check asks the

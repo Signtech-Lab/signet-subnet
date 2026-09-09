@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Run the upload-grant service. The project runs this; nobody else does.
+
+    export SIGNET_CF_ACCOUNT_ID=...        # the R2 account
+    export SIGNET_CF_API_TOKEN=...         # management token, stays on this host
+    export SIGNET_CF_PARENT_KEY_ID=...     # parent access key the grants derive from
+    export SIGNET_R2_BUCKET=signet-submissions
+    export SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+
+    python scripts/grant_service.py --netuid <n> --once
+
+It listens on nothing. Requests arrive as on-chain commitments and grants leave
+through the same public bucket everything else is read from, so this can run
+behind a firewall with no inbound rule at all.
+
+`--once` does a single pass, which is what a systemd timer or a cron entry
+wants. Without it the service loops on `--interval`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from signet.common.logging import setup_logging  # noqa: E402
+from signet.grants.cloudflare import CloudflareMinter  # noqa: E402
+from signet.grants.service import GrantService  # noqa: E402
+
+log = logging.getLogger("signet.grants")
+
+
+class SubtensorChain:
+    """The chain, read through bittensor."""
+
+    def __init__(self, netuid: int, network: str):
+        import bittensor as bt
+
+        self.netuid = netuid
+        self.subtensor = bt.subtensor(network=network)
+        self._registered: set[str] = set()
+
+    def commitments(self) -> dict[str, str]:
+        metagraph = self.subtensor.metagraph(self.netuid)
+        self._registered = set(metagraph.hotkeys)
+        found = {}
+        for uid, hotkey in enumerate(metagraph.hotkeys):
+            try:
+                payload = self.subtensor.get_commitment(self.netuid, uid)
+            except Exception:  # a hotkey with no commitment is the common case
+                continue
+            if payload:
+                found[hotkey] = payload
+        return found
+
+    def is_registered(self, hotkey: str) -> bool:
+        return hotkey in self._registered
+
+
+class R2Mailbox:
+    """The public bucket the sealed grants are published to."""
+
+    def __init__(self, bucket: str, endpoint: str, minter: CloudflareMinter):
+        import boto3
+
+        self.bucket = bucket
+        self.client = boto3.client(
+            "s3", endpoint_url=endpoint,
+            aws_access_key_id=minter.parent_access_key_id,
+            aws_secret_access_key=os.environ["SIGNET_CF_PARENT_SECRET"],
+            region_name="auto",
+        )
+
+    def put(self, key: str, payload: bytes) -> None:
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=payload)
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except Exception:
+            return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--netuid", type=int, required=True)
+    parser.add_argument("--network", default="finney")
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--interval", type=int, default=300)
+    args = parser.parse_args()
+    setup_logging()
+
+    required = ("SIGNET_CF_ACCOUNT_ID", "SIGNET_CF_API_TOKEN", "SIGNET_CF_PARENT_KEY_ID",
+                "SIGNET_CF_PARENT_SECRET", "SIGNET_R2_BUCKET", "SIGNET_R2_ENDPOINT")
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(f"set {', '.join(missing)} first; see this file's docstring")
+
+    minter = CloudflareMinter(
+        account_id=os.environ["SIGNET_CF_ACCOUNT_ID"],
+        parent_access_key_id=os.environ["SIGNET_CF_PARENT_KEY_ID"],
+        api_token=os.environ["SIGNET_CF_API_TOKEN"],
+        bucket=os.environ["SIGNET_R2_BUCKET"],
+    )
+    service = GrantService(
+        chain=SubtensorChain(args.netuid, args.network),
+        minter=minter,
+        mailbox=R2Mailbox(os.environ["SIGNET_R2_BUCKET"], os.environ["SIGNET_R2_ENDPOINT"], minter),
+        bucket=os.environ["SIGNET_R2_BUCKET"],
+        endpoint=os.environ["SIGNET_R2_ENDPOINT"],
+    )
+
+    while True:
+        for hotkey, outcome in service.run_once().items():
+            # "unchanged" is the steady state and would drown the log.
+            if outcome != "unchanged":
+                log.info("%s: %s", hotkey, outcome)
+        if args.once:
+            return 0
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

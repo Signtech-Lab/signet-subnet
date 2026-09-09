@@ -10,6 +10,45 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Upload grants: write access without anyone issuing a key
+
+Not a spec change. No constant, formula or threshold moves, and a validator
+needs no upgrade: this is how a miner gets permission to upload, which the
+protocol never described.
+
+Until now somebody created R2 credentials by hand and sent them out of band. It
+does not scale past a handful of miners, it leaves a standing secret in a chat
+log, and a bucket-scoped key lets its holder overwrite another miner's revision,
+so the thing being handed out was more access than the job needs.
+
+The mechanism is subnet 3's (Teutonic), with one simplification. A miner commits
+an X25519 public key on chain. The grant service reads it, mints a credential
+scoped to that hotkey's prefix and expiring in six hours, seals it to the
+committed key, and publishes the ciphertext in the same public bucket the models
+are read from. The miner fetches it over plain HTTPS and opens it.
+
+Two properties make that work without a service anyone authenticates to. The
+chain is the request channel, and a commitment is an extrinsic signed by the
+hotkey, so the request is already authenticated: Teutonic also signs the payload,
+which we do not need because we read commitments from the chain's own
+hotkey-keyed map rather than from a relayed event. And the mailbox needs no
+access control, because the grant is sealed to a key only the requester holds.
+The service listens on no port and needs no inbound rule.
+
+The sealing is X25519, HKDF-SHA256 and ChaCha20-Poly1305 over canonical JSON,
+built from pycryptodome, which arrives with bittensor. No new dependency in the
+environment that computes scores.
+
+Three properties are tested by breaking them: a grant scoped to a shared prefix
+instead of the hotkey's own fails four tests, serving a deregistered hotkey fails
+one, and a grant sealed to one miner cannot be opened by another. The Cloudflare
+request body is tested for the prefix restriction specifically, because without
+it every grant is write access to the whole store, and its error path is tested
+for not echoing a response body from a call that carries the management token.
+
+Also: `upload_submission.py` now passes a session token, which a temporary
+credential has and a long-lived key does not.
+
 ## Spec 8 - a runtime that can load current models, and rounds that use the whole box
 
 **Breaking for validators.** A new runtime profile is offered and becomes the

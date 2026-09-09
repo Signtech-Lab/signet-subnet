@@ -7,9 +7,12 @@ what the chain pins and what the validator verifies before it runs anything.
 
 Credentials come from the environment and are never written anywhere:
 
-    export SIGNET_R2_ACCESS_KEY_ID=...      # issued by the subnet owner
-    export SIGNET_R2_SECRET_ACCESS_KEY=...  # lowercase hex, as R2 gives it
-    export SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+    eval "$(python scripts/fetch_upload_grant.py --hotkey <ss58> --export)"
+
+which sets SIGNET_R2_ENDPOINT, SIGNET_R2_ACCESS_KEY_ID,
+SIGNET_R2_SECRET_ACCESS_KEY and SIGNET_R2_SESSION_TOKEN from a grant sealed to
+your hotkey. Nobody issues you a key by hand: you commit a request on chain and
+collect the grant. See signet/grants/.
 
     python scripts/upload_submission.py --model-dir ./my-model \\
         --prefix 5FyourHotkey/asl --revision v1 \\
@@ -46,11 +49,15 @@ def client():
     if missing:
         raise SystemExit(f"set {', '.join(missing)} first; see this file's docstring")
 
+    # A grant from scripts/fetch_upload_grant.py is a temporary credential, so
+    # it carries a session token; a long-lived key does not. Passing None for a
+    # key that has no token is what boto3 expects, so the same call serves both.
     return boto3.client(
         "s3",
         endpoint_url=os.environ["SIGNET_R2_ENDPOINT"],
         aws_access_key_id=os.environ["SIGNET_R2_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["SIGNET_R2_SECRET_ACCESS_KEY"],
+        aws_session_token=os.environ.get("SIGNET_R2_SESSION_TOKEN") or None,
         region_name="auto",
     )
 

@@ -1,10 +1,10 @@
 """A complete round, start to finish.
 
-Three things are stubbed because they need external systems: artifact retrieval
-(network), container execution (Docker), and reference keypoint extraction
-(MediaPipe). Everything between them is the real pipeline — real staging, real
-gate ordering, real metrics over real strings, real derangement, real composite,
-real emission weights, real uid resolution and burn.
+Two things are stubbed because they need external systems: artifact retrieval
+(network) and sandboxed execution (a GPU, kernel namespaces, and a model that
+takes minutes to load). Everything between them is the real pipeline — real
+staging, real gate ordering, real metrics over real strings, real derangement,
+real composite, real emission weights, real uid resolution and burn.
 
 This is the test that catches a stage which computes something and then drops
 it, or a rejection path that leaves a submission scoreable.
@@ -27,25 +27,29 @@ pytestmark = pytest.mark.integration
 
 
 class FakeExecutor:
-    """Stands in for Docker. Each hotkey has a scripted behaviour."""
+    """Stands in for the sandbox. Each hotkey has a scripted behaviour."""
 
     class Config:
         """Enough of SandboxConfig for the runner to resolve a runtime."""
 
-        def image_for(self, profile):
-            return f"signet-runtime:{profile}"
+        def runtime_for(self, profile):
+            return Path("/runtimes") / profile
 
     def __init__(self, behaviour: dict[str, str]):
         self.behaviour = behaviour
         self.config = self.Config()
-        self.pulled: list[str] = []
+        self.verified: list[str] = []
         self.runs: list[str] = []
+        #: Every runtime a run was handed, so a retry that resolves it
+        #: differently — or not at all — is visible.
+        self.runtimes: list[object] = []
+        self.crashed_once: set[str] = set()
 
-    def pull(self, image):
-        self.pulled.append(image)
-        return True
+    def ensure_runtime(self, profile):
+        self.verified.append(profile)
+        return True, "58 packages"
 
-    def run_parameter_count(self, image, model_dir, entry, scratch, seed):
+    def run_parameter_count(self, runtime, model_dir, entry, scratch, seed):
         hotkey = Path(scratch).name
         declared = self.declared[hotkey]
         style = self.behaviour.get(hotkey)
@@ -59,19 +63,29 @@ class FakeExecutor:
             return None, "count wrote no usable record", False
         return declared, "traversed", False
 
-    def run_determinism_fixture(self, image, model_dir, entry, fixture_dir,
+    def run_determinism_fixture(self, runtime, model_dir, entry, fixture_dir,
                                 scratch, seed, video_seconds):
         hotkey = Path(scratch).name
         if self.behaviour.get(hotkey) == "nondeterministic":
             return False, "two runs produced different output"
         return True, "byte-identical"
 
-    def run(self, image, model_dir, entry, clips_dir, output_dir, seed, video_seconds):
+    def run(self, runtime, model_dir, entry, clips_dir, output_dir, seed, video_seconds):
         from signet.validator.executor import ExecutionResult
 
         hotkey = Path(output_dir).parent.name
         self.runs.append(hotkey)
+        self.runtimes.append(runtime)
         style = self.behaviour.get(hotkey, "perfect")
+
+        if style == "crashes_once" and hotkey not in self.crashed_once:
+            # A host-side crash: no output written, which is what the round
+            # retries once before publishing R13.
+            self.crashed_once.add(hotkey)
+            return ExecutionResult(
+                exit_code=1, wall_clock_seconds=0.1, stdout="", stderr="killed",
+                output_path=None, diagnostics=["exit 1: killed"],
+            )
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -171,7 +185,7 @@ class TestFullRound:
         assert {
             "weights_reachable", "weight_hashes", "runtime_available", "model_loaded",
             "parameter_declaration", "determinism",
-            "container_ran", "no_egress", "wallclock", "output_wellformed",
+            "sandbox_ran", "no_egress", "wallclock", "output_wellformed",
             "fields_present", "clip_coverage",
             "grounding",
         } <= names
@@ -290,3 +304,31 @@ class TestLeadershipStability:
         assert result.leader == "alpha"
 
 
+
+
+class TestExecutionRetry:
+    """A crash may be the host's or the submission's, so a failed run is retried
+    once before R13 is published."""
+
+    def test_a_crash_is_retried_and_the_submission_still_scores(self, round_setup):
+        result, executor = run_round(round_setup, {"alice": "crashes_once"})
+
+        assert executor.runs.count("alice") == 2, "the failed run was not retried"
+        score = result.scores[0]
+        assert not score.rejected, (
+            f"a submission that succeeded on retry was rejected: "
+            f"{score.rejection_code} {score.rejection_detail}"
+        )
+
+    def test_the_retry_runs_the_same_runtime_as_the_first_attempt(self, round_setup):
+        """The bug this exists for: the retry passed a variable that no longer
+        existed, so the whole path raised `NameError` and surfaced as R13 —
+        charged to the miner, on a validator-side crash, with every test green
+        because nothing ever made the first run fail."""
+        _result, executor = run_round(round_setup, {"alice": "crashes_once"})
+
+        assert len(executor.runtimes) == 2
+        assert executor.runtimes[0] == executor.runtimes[1], (
+            "the retry executed a different runtime than the first attempt"
+        )
+        assert executor.runtimes[0] is not None

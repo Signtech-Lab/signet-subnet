@@ -28,6 +28,6 @@ __version__ = "0.1.0"
 #: this. Bumping it signals an incompatible change to the submission contract,
 #: the scoring specification, or the commitment payload grammar, and requires a
 #: coordinated network upgrade.
-__spec_version__ = 5
+__spec_version__ = 6
 
 __all__ = ["__version__", "__spec_version__"]

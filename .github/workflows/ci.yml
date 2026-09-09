@@ -44,35 +44,84 @@ jobs:
       - name: Docs match the constants
         run: pytest tests/unit/test_docs_consistency.py -q
 
-  runtime-image:
+  # The environment every submission executes in has to provision from this
+  # tree, verify against the digest the constants pin, and actually run the
+  # runner with no network — or a network upgrade discovers otherwise at the
+  # worst possible moment.
+  #
+  # This replaces the old `runtime-image` and `runtime-digest` jobs. Those built
+  # an image and asked a registry whether it was anonymously pullable, because a
+  # private package fails for a validator exactly like a missing one. There is no
+  # registry in the path any more: the equivalent failure is a lock that does not
+  # install, or an environment that installs and does not match its pin, and both
+  # are checked here directly rather than through a third party.
+  runtime-env:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      # The runtime every submission executes in has to build from this tree,
-      # or a network upgrade discovers it at the worst moment.
-      - name: Build the network runtime
-        run: docker build -f docker/runtime/Dockerfile -t signet-runtime:ci .
-
-      - name: The runner loads inside it, offline
-        run: |
-          docker run --rm --network none --entrypoint python3 signet-runtime:ci \
-            -c "import sys; sys.path.insert(0, '/app'); \
-                import torch, transformers, mediapipe; \
-                from signet.pose.layout import N_LANDMARKS; \
-                assert N_LANDMARKS == 543; print('runtime ok', torch.__version__)"
-
-  # Every digest in RUNTIME_PROFILES must be pullable by a validator who has no
-  # credentials, because that is the only kind of validator there is. A private
-  # or mistyped image is not a slow failure: it is every round abstaining, and
-  # the constant looks perfectly well-formed while it happens.
-  runtime-digest:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # The interpreter the lock was resolved against. A different minor version
+      # resolves different wheels, so this is part of the pin, not a detail.
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.10"
       - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: "3.12"
 
-      - name: Each pinned runtime resolves anonymously
-        run: python3 scripts/check_runtime_digests.py
+      - name: The sandbox tools a validator needs
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
+      - name: Provision the runtime from its lock, then verify what installed
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 scripts/provision_runtime.py
+
+      # Verifying separately from provisioning is the point: --check asks the
+      # installed interpreter what it has rather than trusting the install that
+      # just ran, which is the drift a pulled image digest could never detect.
+      - name: The provisioned environment matches the pinned lock
+        run: python3 scripts/provision_runtime.py --check
+
+      # The runner is what drives every submission. If it cannot import inside
+      # the runtime, no submission in any round can be scored.
+      - name: The runner loads inside the runtime, offline
+        run: |
+          RUNTIME="$HOME/.signet/runtimes/$(python3 -c 'from signet.common import constants as C; print(C.DEFAULT_RUNTIME)')"
+          bwrap --unshare-all --clearenv \
+            --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+            --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin \
+            --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+            --ro-bind /etc/fonts /etc/fonts \
+            --proc /proc --dev /dev --tmpfs /tmp \
+            --ro-bind "$RUNTIME" /opt/signet-runtime \
+            --ro-bind signet /signet-pkg/signet \
+            --setenv HOME /tmp --setenv PATH /usr/bin:/bin \
+            --setenv PYTHONPATH /signet-pkg \
+            /opt/signet-runtime/env/bin/python3 \
+            -c "import torch, transformers, mediapipe; \
+                from signet.pose.layout import N_LANDMARKS; \
+                assert N_LANDMARKS == 543; print('runtime ok', torch.__version__)"
+
+      # The whole sandbox, assembled the way a round assembles it. No GPU on a
+      # CI runner, so this proves the isolation and the plumbing; the GPU path is
+      # exercised by a rehearsal round on real hardware.
+      - name: The sandbox isolates, with no container runtime present
+        run: |
+          test ! -x /usr/bin/docker || echo "docker present on the runner; the sandbox does not use it"
+          python3 - <<'PY'
+          import subprocess, sys
+          argv = ["bwrap", "--unshare-all", "--clearenv",
+                  "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+                  "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                  "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+                  "/usr/bin/python3", "-c",
+                  "import os,socket,sys\n"
+                  "assert not os.path.exists('/home'), 'the host home directory is visible'\n"
+                  "try:\n"
+                  "    socket.create_connection(('1.1.1.1', 443), timeout=3)\n"
+                  "    sys.exit('network reachable inside the sandbox')\n"
+                  "except OSError:\n"
+                  "    print('isolated: no network, no host filesystem')"]
+          sys.exit(subprocess.run(argv).returncode)
+          PY

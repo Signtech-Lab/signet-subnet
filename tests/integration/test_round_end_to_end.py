@@ -1,8 +1,8 @@
-"""End-to-end round, with the container replaced by a stub.
+"""End-to-end round, with the sandbox replaced by a stub.
 
 Everything else is real: a real corpus draw, a real manifest, real gate
 evaluation, real metric computation over real strings, real derangement, real
-composite, real emission weights. Only the container execution and the
+composite, real emission weights. Only the sandboxed execution and the
 reference-keypoint extraction are stubbed, because those need Docker and
 MediaPipe respectively.
 
@@ -84,7 +84,7 @@ def manifest_for(hotkey: str) -> Manifest:
 
 
 def write_predictions(path: Path, draw, style: str) -> None:
-    """Emit a container-shaped JSONL file for a given behaviour."""
+    """Emit a sandbox-shaped JSONL file for a given behaviour."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         for clip in draw.all_clips():
@@ -182,9 +182,9 @@ class TestRoundRunnerWiring:
     """The runner must stage what it promises to stage."""
 
     def test_clips_are_staged_before_execution(self, tmp_path):
-        """A round must copy the drawn clips somewhere the container can mount.
+        """A round must copy the drawn clips somewhere the sandbox can bind.
 
-        Without this the container is handed an empty or non-existent directory
+        Without this the sandbox is handed an empty or non-existent directory
         and every submission fails clip coverage for a reason no miner caused.
         """
         corpus = build_corpus()

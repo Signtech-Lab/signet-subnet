@@ -40,7 +40,8 @@ from signet.scoring.duplicates import files_digest, find_duplicates, output_dige
 from signet.scoring.emissions import compute_emissions
 from signet.scoring.environment import scoring_environment
 from signet.scoring.grounding import deranged_references
-from signet.validator.executor import ContainerExecutor, parse_predictions
+from signet.validator import runtime_env
+from signet.validator.executor import SandboxExecutor, parse_predictions
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +57,14 @@ class RoundResult:
     abstained: bool = False
     abstain_reason: str = ""
     scoring_environment: dict = field(default_factory=dict)
+    #: The environment submissions were *executed* in, profile name to digest of
+    #: what was installed. Distinct from ``scoring_environment``, which is the
+    #: validator's own stack and decides the numbers; this decides what the model
+    #: ran against. Recorded because a lock digest cannot pin the C libraries
+    #: underneath it: what it can do is let two validators who scored the same
+    #: submission differently be shown to have run different environments, later,
+    #: from the published record alone.
+    runtime_environment: dict = field(default_factory=dict)
     #: Merkle root over this round's references, fixed at draw time. Published
     #: so a validator cannot decide the references after seeing the outputs;
     #: the references themselves stay in the pool. See signet/audit/.
@@ -67,6 +76,8 @@ class RoundResult:
             # What produced these numbers. A re-scorer that matches this can
             # expect the same values; one that does not knows why it differs.
             "scoring_environment": self.scoring_environment,
+            # What the submissions themselves executed in.
+            "runtime_environment": self.runtime_environment,
             # What they were scored against, without disclosing it.
             "corpus_commitment": self.corpus_commitment,
             "abstained": self.abstained,
@@ -142,7 +153,7 @@ class RoundRunner:
     def __init__(
         self,
         corpus: Corpus,
-        executor: ContainerExecutor,
+        executor: SandboxExecutor,
         workdir: Path,
         clips_root: Path,
         with_bleurt: bool = True,
@@ -151,23 +162,42 @@ class RoundRunner:
         self.executor = executor
         self.workdir = Path(workdir)
         #: Where the full private corpus lives. Distinct from the per-round clip
-        #: directory: the container sees only the round's draw, never the pool.
+        #: directory: the sandbox sees only the round's draw, never the pool.
         self.clips_root = Path(clips_root)
         self.with_bleurt = with_bleurt
+        #: Profile name -> digest of the environment it actually resolved to on
+        #: this host, accumulated as submissions name profiles and copied into
+        #: the round record.
+        self._runtimes: dict[str, str] = {}
+
+    def _record_runtime(self, profile: str, root: Path) -> None:
+        """Note what this host's copy of a runtime profile actually contains.
+
+        Best effort by design: a digest that could not be computed must not void
+        a round that ran fine. It is recorded evidence, not a gate — the gate is
+        ``ensure_runtime``, which already refused anything that did not verify.
+        """
+        if profile in self._runtimes:
+            return
+        try:
+            self._runtimes[profile] = runtime_env.environment_digest(root)
+        except Exception as exc:  # pragma: no cover - depends on the host
+            self._runtimes[profile] = f"unavailable: {type(exc).__name__}"
+            log.warning("could not digest runtime %s: %s", profile, exc)
 
     def round_dir(self, round_id: int) -> Path:
         return self.workdir / f"round_{round_id:06d}"
 
     def stage_clips(self, round_id: int, draw: RoundDraw) -> Path:
-        """Materialise the round's clips where a container can mount them.
+        """Materialise the round's clips where the sandbox can bind them.
 
         The corpus holds every clip the subnet owns; a round scores 300 of them.
-        The container is given a directory containing exactly those, and nothing
+        The sandbox is given a directory containing exactly those, and nothing
         else — it must not be able to enumerate the rest of the corpus, and it
         must not be handed clips it will not be scored on.
 
         Hard-linked where the filesystem allows it, copied otherwise. A round's
-        clips are read-only to the container either way, so sharing an inode is
+        clips are read-only to the sandbox either way, so sharing an inode is
         safe and avoids duplicating tens of gigabytes every day.
         """
         clips_dir = self.round_dir(round_id) / "clips"
@@ -238,6 +268,7 @@ class RoundRunner:
             round_id=round_id,
             scoring_environment=scoring_environment(with_bleurt=self.with_bleurt),
         )
+        self._runtimes = {}
 
         draw = self.corpus.draw(round_id)
         # Committed here, before a single submission has run. That ordering is
@@ -272,6 +303,10 @@ class RoundRunner:
         # hotkeys would otherwise take ranks 1, 2 and 3 and roughly double the
         # arena take, paid for by everyone who submitted something different.
         self._collapse_duplicates(result, manifests, commitment_blocks or {})
+
+        # What the submissions executed in, recorded after every profile the
+        # round touched is known.
+        result.runtime_environment = dict(sorted(self._runtimes.items()))
 
         result.weights = compute_emissions(result.scores)
         ranked = [
@@ -352,13 +387,16 @@ class RoundRunner:
         if (failure := gates.first_failure(verdicts)) is not None:
             return _reject(score, verdicts, failure)
 
-        # The image is the network's, named by the profile the manifest asked
-        # for. Failing to pull it indicts this validator, not the submission,
+        # The environment is the network's, named by the profile the manifest
+        # asked for. A host that has not provisioned it, or whose copy does not
+        # match the pinned lock, indicts this validator and not the submission,
         # so it raises into the round's infrastructure path.
-        image = self.executor.config.image_for(manifest.model.runtime)
-        if not self.executor.pull(image):
-            raise RuntimeError(f"cannot pull runtime {manifest.model.runtime!r} ({image})")
-        verdicts.append(gates.gate_runtime_available(True, manifest.model.runtime))
+        runtime = self.executor.config.runtime_for(manifest.model.runtime)
+        available, detail = self.executor.ensure_runtime(manifest.model.runtime)
+        if not available:
+            raise RuntimeError(f"runtime {manifest.model.runtime!r} unusable: {detail}")
+        verdicts.append(gates.gate_runtime_available(True, f"{manifest.model.runtime}: {detail}"))
+        self._record_runtime(manifest.model.runtime, runtime)
 
         scratch = self.round_dir(round_id) / hotkey
         entry = manifest.model.entry
@@ -367,7 +405,7 @@ class RoundRunner:
         # what it loaded by traversal. The manifest's figure is only checked
         # against this, never trusted.
         counted, count_detail, model_fault = self.executor.run_parameter_count(
-            image, model_dir, entry, scratch, manifest.declared_seed,
+            runtime, model_dir, entry, scratch, manifest.declared_seed,
         )
         if counted is None:
             if model_fault:
@@ -385,7 +423,7 @@ class RoundRunner:
 
         fixture_dir = self.round_dir(round_id) / "fixture"
         deterministic, detail = self.executor.run_determinism_fixture(
-            image, model_dir, entry, fixture_dir, scratch,
+            runtime, model_dir, entry, fixture_dir, scratch,
             manifest.declared_seed,
             video_seconds=sum(c.duration_seconds for c in draw.all_clips()[:C.DETERMINISM_FIXTURE_CLIPS]),
         )
@@ -395,7 +433,7 @@ class RoundRunner:
 
         video_seconds = draw.total_video_seconds()
         execution = self.executor.run(
-            image, model_dir, entry, clips_dir, scratch / "out",
+            runtime, model_dir, entry, clips_dir, scratch / "out",
             manifest.declared_seed, video_seconds,
         )
         if not execution.ok:
@@ -405,13 +443,13 @@ class RoundRunner:
             log.warning("%s: execution failed (%s); retrying once",
                         hotkey, "; ".join(execution.diagnostics))
             execution = self.executor.run(
-                image, model_dir, entry, clips_dir, scratch / "out",
+                runtime, model_dir, entry, clips_dir, scratch / "out",
                 manifest.declared_seed, video_seconds,
             )
         score.compute_seconds = execution.wall_clock_seconds
         score.video_seconds = video_seconds
 
-        verdicts.append(gates.gate_container_ran(execution.ok, "; ".join(execution.diagnostics)))
+        verdicts.append(gates.gate_sandbox_ran(execution.ok, "; ".join(execution.diagnostics)))
         verdicts.append(gates.gate_no_egress(execution.egress_attempted))
         verdicts.append(gates.gate_wallclock(execution.wall_clock_seconds, video_seconds))
         if (failure := gates.first_failure(verdicts)) is not None:

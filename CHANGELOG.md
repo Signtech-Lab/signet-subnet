@@ -10,6 +10,91 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Spec 6 — no container runtime
+
+**Breaking for validators, not for submissions.** Manifest schema stays 3.0 and
+profile names are unchanged, so no miner resubmits or retrains. Validators must
+upgrade together: a spec-5 validator pulls an image that no longer exists, and a
+spec-6 one provisions an environment a spec-5 checkout does not describe.
+
+Docker is gone. A submission is isolated with kernel namespaces directly —
+`bwrap` for the filesystem and the network, `unshare` for a size-capped scratch —
+and the runtime it executes in is a provisioned Python environment rather than a
+pulled image.
+
+Every guarantee the container flags carried has a replacement, and each one was
+measured rather than assumed:
+
+| was | is now |
+|---|---|
+| `--network none` | `bwrap --unshare-all`: no interface to route on |
+| `--read-only` plus mounts | a minimal root built from `/usr`; the host is *absent* |
+| `--cap-drop ALL` | bubblewrap's default: no capabilities at exec |
+| `--security-opt no-new-privileges` | bubblewrap always sets `PR_SET_NO_NEW_PRIVS` |
+| `--gpus all` | `--dev-bind` of the NVIDIA nodes and `/sys/module/nvidia*` |
+| `--memory` | `RLIMIT_DATA`, which CUDA's device mappings survive and `RLIMIT_AS` does not |
+| `--cpus` | `taskset` affinity over a fixed CPU list |
+| `--tmpfs /tmp:size=` | a tmpfs sized inside an unprivileged user namespace |
+| `--user <uid:gid>` | the namespace's mapped root, which *is* that uid on disk |
+
+**One property is stronger.** The sandbox root is assembled from `/usr` and
+nothing else, so the validator's home directory, `state/`, its wallet and the
+held-out corpus are not merely unreadable inside a submission — they do not
+exist there. Under a container that followed from the image being a separate
+filesystem; it now follows from never binding the host, and
+`tests/unit/test_sandbox_contract.py` fails if a bind is ever added that
+re-admits it. A submission that could read the certified references would score
+perfectly with every gate passing, which makes this the sharpest edge in the
+system.
+
+**One property is weaker, and it is the reason to read this entry.** An image
+digest pinned the entire userland — libc, ffmpeg, the CUDA runtime, the
+interpreter build. `RUNTIME_PROFILES` now pins the SHA-256 of
+`runtime/<profile>/requirements.lock`, a full transitive Python pin plus the
+interpreter's minor version. Two validators on the same lock and different
+distributions are running the same libraries on different foundations. Nothing in
+a namespace-based sandbox can replace that, so it is not claimed:
+`runtime/README.md`, `docs/operations/runtime-environment.md` and the module
+docstrings all state the boundary.
+
+Two things stand in its place. The check runs against **what is installed**, not
+what was downloaded — `provision_runtime.py --check` asks the provisioned
+interpreter what it has, so an environment edited after provisioning fails, which
+a pulled digest could never detect because there was nothing to drift. And the
+environment digest is recorded in every round record, so two validators that
+scored a submission differently can be shown to have disagreed about their
+environments, later, from the published record alone.
+
+**A latent determinism bug came out with it.** `run_model.seed_everything` set
+`os.environ["PYTHONHASHSEED"]`, which does nothing: the interpreter reads that
+variable only at startup. So string hashing was randomised in every submission
+ever run, and randomised hashing reorders set and dict iteration — enough to fail
+the determinism fixture on a model that is perfectly deterministic, and that
+rejection landed on the miner. The sandbox now sets it from the declared seed
+before the interpreter starts, and `seed_everything` raises a runtime fault
+instead of pretending, so the same failure abstains rather than being charged to
+a submission.
+
+What operators do differently:
+
+- `apt install bubblewrap`, and a kernel that permits unprivileged user
+  namespaces. The validator checks both at startup and refuses to run rather
+  than executing a submission unisolated.
+- `make runtime` (`scripts/provision_runtime.py`) once per upgrade — about 6 GB.
+  Provisioning is deliberately an operator step: a round that stopped to install
+  five gigabytes would cost every miner in it.
+- `scripts/check_runtime_digests.py` is gone; `provision_runtime.py --check`
+  replaces it, and names what differs rather than only failing.
+
+Also in this release: `docs/design.md` and `docs/architecture.md` still described
+the pose component, the reference-keypoint extraction step and the 2B parameter
+ceiling, all of which specs 4 and 5 had removed from the code. The design
+document's avatar product line was justified by pose sequences collected from
+miners, which stopped being collected in spec 4; the corpus the subnet already
+owns is the actual asset, and keypoints are a function of video the owner can
+extract without asking a miner for anything. Two more docs tests now fail if any
+of that comes back.
+
 ## Spec 5 — no parameter cap; a VRAM budget instead
 
 **Breaking for validators.** Minimum GPU goes from 24 GB to **80 GB**. A

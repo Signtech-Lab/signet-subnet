@@ -12,7 +12,7 @@ have never seen — to hold.
 
 A round that cannot be run honestly is abstained from rather than guessed at. A
 validator that cannot reach the chain, cannot draw a legal round from its
-corpus, or cannot run containers sets no weights that round.
+corpus, or cannot isolate a submission sets no weights that round.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from signet.common.config import add_arguments, build_config
 from signet.common.logging import setup_logging
 from signet.common.schemas import Manifest, SchemaError
 from signet.holdout.corpus import Corpus, CorpusError
-from signet.validator.executor import ContainerExecutor, SandboxUnavailable
+from signet.validator.executor import SandboxExecutor, SandboxUnavailable
 from signet.validator.fetch import FetchError
 from signet.validator.round import RoundRunner
 
@@ -194,7 +194,7 @@ def publish_incident(records_dir: Path, round_id: int, category: str, detail: st
     return path
 
 
-def run_once(config, subtensor, wallet, corpus: Corpus, executor: ContainerExecutor,
+def run_once(config, subtensor, wallet, corpus: Corpus, executor: SandboxExecutor,
              round_id: int, previous_leader: str | None) -> str | None:
     metagraph = fetch_metagraph(subtensor, config.netuid)
     log.info("round %d frozen at block %d, %d neurons",
@@ -273,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("signet validator, spec version %d, netuid %d", __spec_version__, config.netuid)
 
     try:
-        executor = ContainerExecutor()
+        executor = SandboxExecutor()
     except SandboxUnavailable as exc:
         log.error("cannot run submissions: %s", exc)
         return 1

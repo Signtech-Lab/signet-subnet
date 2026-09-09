@@ -6,13 +6,17 @@ The sandbox is this subnet's trust boundary. Submissions are code written by
 anonymous parties, and validators execute them on their own hardware; the
 guarantees that make that acceptable are the interesting attack surface:
 
-- **Sandbox escape** — anything a submission can do outside its container:
-  reaching the network under `--network none`, writing outside its output mount,
-  escalating past the dropped capabilities or the unprivileged uid.
+- **Sandbox escape** — anything a submission can do outside its sandbox:
+  reaching the network from a namespace that has no interface, writing outside
+  its output directory, reading any part of the host that is meant to be absent
+  from the sandbox root, or escalating past the dropped capabilities. The host's
+  own filesystem is the sharpest case: the held-out clips and the certified
+  references are on it, and a submission that reads them scores perfectly with
+  every gate passing.
 - **Scoring integrity** — anything that lets a submission obtain a score it did
-  not earn: reading held-out references, influencing the derangement, evading
-  the parameter cap, defeating the determinism fixture, or making the runner
-  import its code in place of a runtime module.
+  not earn: reading held-out references, influencing the derangement, exceeding
+  the VRAM budget other validators enforce, defeating the determinism fixture, or
+  making the runner import its code in place of a runtime module.
 - **Validator compromise** — anything that lets a submission, a manifest, or a
   round record execute code or exhaust resources on a validator host.
 - **Emission manipulation** — anything that pays a submission more than the

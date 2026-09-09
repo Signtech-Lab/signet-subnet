@@ -1,8 +1,8 @@
 # Reference model
 
 What a miner publishes: one repository holding weights, the loader below, and
-nothing else. There is no image to build — the validator runs your model in the
-runtime named by your manifest (`docker/runtime/`).
+nothing else. There is nothing to build — the validator runs your model in the
+environment named by your manifest (`runtime/<profile>/`).
 
 ```
 your-repo/

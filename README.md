@@ -25,7 +25,7 @@ publishes. Three mechanisms do the work:
 **Frozen artifacts, executed by the validator.** Because the validator runs the
 model rather than querying it, memorisation is visible, scoring is reproducible,
 and proxying to a frontier API is impossible rather than discouraged — the
-container has no network interface.
+sandbox has no network interface.
 
 **The grounding ratio.** A model that ignores the video and emits fluent
 in-register English still earns metric credit, because sign-language corpora
@@ -55,7 +55,8 @@ signet/
   validator/   fetch, verify, execute, score
   miner/       build and commit a submission
 neurons/       miner.py and validator.py entrypoints
-docker/        the network's runtime image, and a reference model to fork
+runtime/       the environments submissions execute in, pinned by lock digest
+reference_model/  a loader skeleton to fork; ships no weights
 docs/          architecture, miner, validator, scoring, design (the full design document)
 ```
 
@@ -79,9 +80,9 @@ python neurons/miner.py --manifest manifest.json \
 `--dry-run` runs every check the validator will run at admission and prints the
 commitment payload. It costs a second; a rejected submission costs a round.
 
-There is no image to build. Publish one repository holding your weights and a
+There is nothing to build. Publish one repository holding your weights and a
 `signet_model.py` implementing `load()` and `translate()`; the validator runs it
-in the network's own runtime. Fork `docker/reference_model/` for the contract —
+in the network's own runtime. Fork `reference_model/` for the contract —
 it is a loader skeleton, not a model. **This repository ships no weights.** You
 start from a public base model and train your own; see
 [docs/miner.md](docs/miner.md).
@@ -91,13 +92,14 @@ See [docs/miner.md](docs/miner.md).
 ### Validator
 
 ```bash
+sudo apt install bubblewrap ffmpeg   # the sandbox; there is no container runtime
 pip install -e ".[validator]"
-make models                      # MediaPipe Holistic bundle for reference keypoints
+make runtime                         # provision the environment submissions run in
 python neurons/validator.py --netuid <n> --once
 ```
 
-A validator needs a GPU, a container runtime for the sandbox, and a copy of the
-held-out corpus.
+A validator needs 80 GB of GPU memory, a kernel that permits unprivileged user
+namespaces, and a copy of the held-out corpus.
 That is a real cost, and it is the price of nobody having to be trusted for the
 subnet's central claim to hold. See [docs/validator.md](docs/validator.md).
 
@@ -145,7 +147,8 @@ Full specification in [docs/scoring.md](docs/scoring.md). The complete architect
 
 | Script | For | Does |
 |---|---|---|
-| `scripts/fetch_models.sh` | both | MediaPipe Holistic bundle (`make models`) |
+| `scripts/provision_runtime.py` | validator | Provisions the environment submissions execute in, and verifies it against the pinned lock (`make runtime`) |
+| `scripts/fetch_models.sh` | miner | MediaPipe Holistic bundle, for running the reference model locally |
 | `scripts/build_corpus_index.py` | owner | Builds the held-out index from clips + a translations TSV, and reports whether the corpus can actually supply a legal round |
 | `scripts/local_eval.py` | miner | Runs the network's own scoring over clips you control — well-formedness and your grounding ratio |
 

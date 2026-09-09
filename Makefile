@@ -9,14 +9,13 @@ install:  ## Base install: build and commit a submission, re-score a round
 install-validator:  ## Everything a validator needs, including torch and MediaPipe
 	python -m pip install -e ".[validator,dev]"
 
-models:  ## Fetch the MediaPipe Holistic bundle used for reference keypoints
-	@mkdir -p models
-	./scripts/fetch_models.sh models
+runtime:  ## Provision the environment submissions execute in, then verify it
+	python scripts/provision_runtime.py
 
 test:  ## Full suite
 	python -m pytest tests -q
 
-test-fast:  ## Skip anything needing downloads or containers
+test-fast:  ## Skip anything needing downloads or a GPU
 	python -m pytest tests -q -m "not slow and not gpu"
 
 lint:

@@ -25,7 +25,7 @@ from signet.audit import bundle as audit_bundle  # noqa: E402
 from signet.common.schemas import Manifest  # noqa: E402
 from signet.holdout.corpus import Corpus  # noqa: E402
 from signet.scoring.emissions import undistributed  # noqa: E402
-from signet.validator.executor import ContainerExecutor  # noqa: E402
+from signet.validator.executor import SandboxExecutor  # noqa: E402
 from signet.validator.round import RoundRunner  # noqa: E402
 
 
@@ -42,9 +42,10 @@ def main() -> int:
     ap.add_argument("--no-bleurt", action="store_true")
     ap.add_argument("--bootstrap-history", action="store_true")
     ap.add_argument("--previous-leader", default=None)
-    ap.add_argument("--runtime-image", default=None,
-                    help="run this image instead of the profile's pinned digest "
-                         "(for a validator testing a locally built runtime)")
+    ap.add_argument("--runtime-root", type=Path, default=None,
+                    help="provisioned runtimes live here instead of "
+                         "$SIGNET_RUNTIME_ROOT (for a validator testing a "
+                         "locally provisioned environment)")
     args = ap.parse_args()
 
     manifests = {}
@@ -54,12 +55,9 @@ def main() -> int:
     print(f"{len(manifests)} submissions", flush=True)
 
     corpus = Corpus.load(args.corpus_index, args.corpus_history, bootstrap_history=args.bootstrap_history)
-    from signet.common import constants as C
     from signet.validator.executor import SandboxConfig
 
-    overrides = ({p: args.runtime_image for p in C.RUNTIME_PROFILES}
-                 if args.runtime_image else {})
-    executor = ContainerExecutor(SandboxConfig(image_overrides=overrides))
+    executor = SandboxExecutor(SandboxConfig(runtime_root=args.runtime_root))
     runner = RoundRunner(corpus=corpus, executor=executor, workdir=args.workdir,
                          clips_root=args.clips_root, with_bleurt=not args.no_bleurt)
     result = runner.run(args.round_id, manifests, args.previous_leader)

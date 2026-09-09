@@ -5,7 +5,7 @@ schema rather than a dict:
 
 * the **manifest** a miner commits, which a validator parses from an untrusted
   source and must reject cleanly rather than crash on;
-* the **prediction** a container writes, one line of JSONL per clip, parsed from
+* the **prediction** the sandbox writes, one line of JSONL per clip, parsed from
   the output of code the validator did not write;
 * the **scoring record** a validator publishes, which anyone must be able to
   re-derive from the same inputs months later.
@@ -67,8 +67,8 @@ class ModelRef:
     """The submission itself: where the model lives and how to load it.
 
     One repository holds the weights and the code that loads them, pinned to a
-    commit so neither can be swapped after scoring. There is no container here
-    — the validator supplies the environment, named by ``runtime``.
+    commit so neither can be swapped after scoring. Nothing executable is
+    submitted — the validator supplies the environment, named by ``runtime``.
     """
 
     #: Always ``constants.SUBMISSION_PROVIDER``. Kept in the manifest, and in

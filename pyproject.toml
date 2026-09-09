@@ -54,8 +54,9 @@ bleurt = [
   "sentencepiece>=0.2",
   "protobuf>=4",
 ]
-# Pose extraction and the pose metric: what the validator needs to produce
-# reference keypoints, and what a miner's container needs to emit them.
+# Keypoint extraction, for architectures that use it internally. Not a
+# submission contract and not scored since spec 4; this is what a miner needs to
+# run the reference model locally.
 pose = [
   "mediapipe>=1.0",
   "opencv-python-headless>=4.9",
@@ -88,9 +89,9 @@ include = ["signet*", "neurons*"]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
-  "slow: needs model downloads or container execution",
+  "slow: needs model downloads or sandboxed execution",
   "gpu: needs a GPU",
-  "integration: exercises several stages together; no chain or Docker",
+  "integration: exercises several stages together; no chain, no real sandbox",
 ]
 
 [tool.ruff]

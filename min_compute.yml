@@ -25,7 +25,7 @@ miner:
 validator:
   cpu:
     min_cores: 16
-    recommended_cores: 32   # reference keypoint extraction is CPU-bound
+    recommended_cores: 32   # video decode across 300 clips is CPU-bound
   ram:
     min_gb: 64
   storage:
@@ -46,4 +46,14 @@ validator:
     min_download_mbps: 500  # submissions are multi-gigabyte, up to 64 per round
     min_upload_mbps: 100
   software:
-    - docker
+    # No container runtime. Submissions are isolated with kernel namespaces:
+    # bubblewrap for the filesystem and network, util-linux's unshare for the
+    # size-capped scratch. Both are in every distribution's base repositories.
+    - bubblewrap                # >= 0.5; provides bwrap
+    - util-linux                # provides unshare
+    - ffmpeg
+    # Unprivileged user namespaces must be permitted. Enabled by default on
+    # mainstream kernels; some hardened configurations disable them, and a
+    # validator cannot isolate a submission without them. The validator checks
+    # this at startup and refuses to run rather than scoring unisolated code.
+    - "kernel: unprivileged user namespaces enabled"

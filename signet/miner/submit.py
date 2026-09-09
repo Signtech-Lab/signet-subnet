@@ -1,6 +1,6 @@
 """Building and committing a submission.
 
-A miner's on-chain footprint is one commitment. Everything else — weights, image,
+A miner's on-chain footprint is one commitment. Everything else — weights, loader,
 manifest — lives off-chain at immutable, pinned locations. This module builds the
 manifest from what the miner actually published, checks it against the same rules
 the validator will apply, and produces the commitment payload.
@@ -97,7 +97,7 @@ def preflight(manifest: Manifest) -> list[str]:
 
     Returns an empty list when the submission is well-formed as far as can be
     determined without executing it. It cannot check determinism, wall-clock or
-    grounding — those need the container and the private clips — so an empty
+    grounding — those need the sandbox and the private clips — so an empty
     result means "correctly formed", not "will score well".
     """
     problems: list[str] = []
@@ -107,7 +107,7 @@ def preflight(manifest: Manifest) -> list[str]:
         problems.append("R01: no files declared")
 
     # A submission whose declared files omit the actual weights will pass hash
-    # verification and then fail to load, which surfaces as an opaque container
+    # verification and then fail to load, which surfaces as an opaque sandbox
     # crash. Cheap to catch here.
     names = set(manifest.model.files_sha256)
     if not any(n.endswith((".safetensors", ".bin", ".pt", ".pth", ".ckpt")) for n in names):

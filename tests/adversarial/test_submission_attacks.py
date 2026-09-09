@@ -174,10 +174,10 @@ class TestProxyingAndNondeterminism:
 
 
 class TestInfrastructureIsNotBlamedOnMiners:
-    def test_container_crash_is_infrastructure(self):
+    def test_sandbox_crash_is_infrastructure(self):
         # A host that ran out of disk has not shown the submission to fail
         # anything. Rounds retry rather than publishing a rejection.
-        verdict = gates.gate_container_ran(False, "no space left on device")
+        verdict = gates.gate_sandbox_ran(False, "no space left on device")
         assert gates.is_infrastructure_failure(verdict)
 
     def test_submission_failures_are_not_infrastructure(self):

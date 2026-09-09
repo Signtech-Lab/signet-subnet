@@ -149,9 +149,17 @@ def test_schema_and_spec_versions_are_documented():
 
 def test_no_document_still_describes_a_container_submission():
     """Spec 3 removed miner-built images. Prose that still promises one sends a
-    miner to build something the network will not accept."""
+    miner to build something the network will not accept.
+
+    Targets instructions, not the noun. Spec 6 removed the container from the
+    validator side too, and explaining what replaced it — and what got weaker in
+    the trade — requires naming the thing that is gone. A document that says an
+    image digest used to cover the whole userland is doing its job; one that tells
+    a miner to build an image is the bug.
+    """
     stale = re.compile(
-        r"(image digest|docker hub|dockerhub|miner'?s? container image|build (?:a|your) container)",
+        r"(docker hub|dockerhub|miner'?s? container image|build (?:a|your) container"
+        r"|push (?:a|your|the) image)",
         re.IGNORECASE,
     )
     offenders = [
@@ -161,6 +169,37 @@ def test_no_document_still_describes_a_container_submission():
         if stale.search(line) and "do not build" not in line.lower()
     ]
     assert not offenders, f"stale container-submission language in {offenders}"
+
+
+def test_no_document_tells_a_validator_to_pull_a_runtime_image():
+    """Spec 6 replaced the image with a provisioned environment. An operator who
+    follows prose that says `docker pull` gets no runtime and no explanation —
+    and the constant they would be pulling by is a lock digest, which is not an
+    image reference at all."""
+    stale = re.compile(
+        r"(docker (?:pull|run|build)|podman |pull the (?:runtime )?image"
+        r"|container runtime \(`?docker`?\))",
+        re.IGNORECASE,
+    )
+    offenders = [
+        f"{path.name}:{i}"
+        for path in DOCS
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if stale.search(line)
+    ]
+    assert not offenders, f"docs still send a validator to a container runtime: {offenders}"
+
+
+def test_the_sandbox_is_documented_as_what_it_actually_is():
+    """The isolation mechanism is a published guarantee (R07, and the claim that
+    a submission cannot read the held-out references). If the docs describe a
+    mechanism the code does not use, an operator cannot verify either one."""
+    text = corpus()
+    for token in ("bwrap", "unshare", "namespace"):
+        assert token in text, (
+            f"no document mentions {token!r}; a validator has to install and "
+            "understand the sandbox, so it cannot go undocumented"
+        )
 
 
 def test_runtime_profile_names_are_real():
@@ -254,7 +293,7 @@ def test_no_document_sends_a_miner_to_hugging_face_to_publish():
     publishing a submission there.
     """
     offenders = []
-    for path in DOCS + [ROOT / "docker" / "reference_model" / "README.md"]:
+    for path in DOCS + [ROOT / "reference_model" / "README.md"]:
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             low = line.lower()
             points_at_hf = bool(re.search(r"--manifest-uri\s+hf:", low))

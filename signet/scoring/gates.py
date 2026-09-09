@@ -8,12 +8,12 @@ so a miner learns exactly what to fix.
 They are ordered by cost, because evaluating them in the right order is what
 keeps a round affordable. Identity and integrity are decidable from the
 commitment and the manifest alone; structural gates need the loaded model;
-interface gates need the container's output; and the behavioural gate — grounding
+interface gates need the sandbox's output; and the behavioural gate — grounding
 — needs a full scored round. There is no reason to pull twelve gigabytes of
 weights for a submission whose manifest declares three billion parameters.
 
 One distinction matters for fairness. Some failures indict the *validator's
-host*, not the submission: a container that could not start because the host ran
+host*, not the submission: a sandbox that could not start because the host ran
 out of disk has not been shown to fail anything. Those are separated out so an
 operator's bad night does not cost a miner a round.
 """
@@ -117,7 +117,7 @@ def gate_determinism(identical: bool, detail: str = "") -> GateVerdict:
 def gate_no_egress(attempted: bool, detail: str = "") -> GateVerdict:
     """R07 — no network egress attempted during execution.
 
-    Networking is disabled at the container level, so this gate reports what the
+    The sandbox has no network interface at all, so this gate reports what the
     sandbox observed rather than granting permission. A submission that tries is
     rejected even though the attempt could not have succeeded: it means the code
     path exists, and the artifact is therefore not self-contained.
@@ -180,14 +180,14 @@ def gate_unique_submission(unique: bool, detail: str = "") -> GateVerdict:
     return gate("unique_submission", unique, "R15", detail)
 
 
-def gate_container_ran(ok: bool, detail: str = "") -> GateVerdict:
-    """R13 — the container started and exited cleanly.
+def gate_sandbox_ran(ok: bool, detail: str = "") -> GateVerdict:
+    """R13 — the sandbox started and the submission exited cleanly.
 
     Classified as infrastructure: a crash may be the submission's fault or the
     host's, and the two are not distinguishable from outside. Rounds retry before
     publishing this as a rejection.
     """
-    return gate("container_ran", ok, "R13", detail)
+    return gate("sandbox_ran", ok, "R13", detail)
 
 
 # ---------------------------------------------------------------------------

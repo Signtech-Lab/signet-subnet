@@ -95,7 +95,24 @@ def seed_everything(seed: int) -> None:
     struggle to reproduce.
     """
     random.seed(seed)
-    os.environ["PYTHONHASHSEED"] = str(seed)
+    # Not set here — it cannot be. Python fixes string hashing from
+    # PYTHONHASHSEED at interpreter startup, so assigning it now would change
+    # nothing in this process while reading exactly like a guarantee. It is set
+    # by the sandbox before this interpreter starts; all this can do is confirm
+    # it, and refuse to pretend otherwise if it was not.
+    #
+    # It matters: unseeded string hashing reorders every set and dict iteration
+    # between two runs, which is enough to fail the determinism fixture on a
+    # model that is perfectly deterministic — and that rejection lands on the
+    # miner.
+    actual = os.environ.get("PYTHONHASHSEED")
+    if actual != str(seed):
+        raise RuntimeError(
+            f"{RUNTIME_FAULT}: PYTHONHASHSEED is {actual!r}, expected {seed!r}. It "
+            "must be set before this interpreter starts, or string hashing is "
+            "randomised and the determinism fixture is measuring the sandbox "
+            "rather than the model"
+        )
     try:
         import numpy as np
 

@@ -156,3 +156,58 @@ class TestAMailboxFailureIsNotAnEmptyMailbox:
             get_object=lambda Bucket, Key: {"Body": SimpleNamespace(read=lambda: payload)}
         )
         assert self.mailbox(client).get("grants/alice.bin.meta") == payload
+
+
+class TestAnIncompleteCredentialSaysWhichPieceIsMissing:
+    """A grant is a temporary credential, so it is invalid without its session
+    token, and the store answers that with `InvalidAccessKeyId` or
+    `SignatureDoesNotMatch`. Neither names the missing piece, and the three
+    variables that *are* set look complete, so the miner has nothing to go on.
+    """
+
+    def upload_module(self):
+        spec = importlib.util.spec_from_file_location(
+            "signet_upload_script", ROOT / "scripts" / "upload_submission.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def refusal(self, code: str):
+        from botocore.exceptions import ClientError
+
+        return ClientError({"Error": {"Code": code, "Message": code}}, "PutObject")
+
+    @pytest.mark.parametrize("code", ["InvalidAccessKeyId", "SignatureDoesNotMatch"])
+    def test_an_auth_refusal_with_no_session_token_names_it(self, code, monkeypatch):
+        monkeypatch.delenv("SIGNET_R2_SESSION_TOKEN", raising=False)
+        message = self.upload_module().upload_failure(self.refusal(code), "a/b/c.bin")
+        assert "SIGNET_R2_SESSION_TOKEN is not set" in message
+        assert "signet miner fetch" in message
+        assert code in message, "the store's own error must still be reported"
+
+    def test_it_does_not_blame_the_token_when_the_token_is_set(self, monkeypatch):
+        """Guessing over the evidence is worse than not guessing: with the token
+        present the cause is something else, and this must not send the reader
+        after it."""
+        monkeypatch.setenv("SIGNET_R2_SESSION_TOKEN", "a-real-token")
+        message = self.upload_module().upload_failure(
+            self.refusal("SignatureDoesNotMatch"), "a/b/c.bin"
+        )
+        assert "SIGNET_R2_SESSION_TOKEN is not set" not in message
+        assert "SignatureDoesNotMatch" in message
+
+    def test_a_prefix_refusal_points_at_the_prefix(self, monkeypatch):
+        monkeypatch.setenv("SIGNET_R2_SESSION_TOKEN", "a-real-token")
+        message = self.upload_module().upload_failure(
+            self.refusal("AccessDenied"), "5Somebody/asl/v1/w.bin"
+        )
+        assert "own prefix" in message
+
+    def test_an_unrelated_failure_is_reported_as_itself(self, monkeypatch):
+        monkeypatch.delenv("SIGNET_R2_SESSION_TOKEN", raising=False)
+        message = self.upload_module().upload_failure(
+            OSError("connection reset by peer"), "a/b/c.bin"
+        )
+        assert "connection reset by peer" in message
+        assert "SESSION_TOKEN" not in message

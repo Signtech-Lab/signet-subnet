@@ -68,6 +68,18 @@ the infrastructure fault before applying the cap, so the validator abstains
 instead of rejecting somebody. `docs/validator.md` says the card has to be free
 rather than merely large enough.
 
+**The miner guide told you to export credentials nobody gives you.** It opened
+with `export SIGNET_R2_ACCESS_KEY_ID=...` and explained only further down that
+write access comes from a grant, so a reader following the page in order set three
+variables by hand and uploaded with an invalid credential. A grant is a temporary
+credential: without `SIGNET_R2_SESSION_TOKEN` it is not a smaller credential but
+an invalid one, and the store answers with `InvalidAccessKeyId` or
+`SignatureDoesNotMatch`, neither of which names the missing piece while the three
+variables that are set look complete. The grant now comes first, all four
+variables are named, and `signet miner upload` reads the store's refusal and says
+what it probably means, but only when the evidence is there: with the token set it
+reports the error as itself rather than sending the reader after the wrong cause.
+
 **Two of four abstention paths left no record.** `docs/validator.md` says
 "publish the incident every time, including when the cause is embarrassing", and
 `publish_incident`'s own docstring says "written for every abstention". A chain

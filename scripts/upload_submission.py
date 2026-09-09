@@ -62,6 +62,39 @@ def client():
     )
 
 
+def upload_failure(exc: Exception, key: str) -> str:
+    """Say what the store's refusal probably means, without guessing over it.
+
+    The store answers an incomplete credential with `InvalidAccessKeyId` or
+    `SignatureDoesNotMatch`, neither of which says which piece is wrong. The most
+    common cause by far is a grant used without its session token: a grant is a
+    temporary credential, so leaving the token out is not a smaller credential
+    but an invalid one, and the three variables that are set look complete.
+
+    The original error is still reported. This adds the reading, and only when
+    the evidence for it is actually present.
+    """
+    message = f"upload of {key} failed: {type(exc).__name__}: {exc}"
+    code = ""
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        code = str(response.get("Error", {}).get("Code", ""))
+    if code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "AccessDenied", "403"} \
+            and not os.environ.get("SIGNET_R2_SESSION_TOKEN"):
+        message += (
+            "\n\nSIGNET_R2_SESSION_TOKEN is not set. A grant is a temporary "
+            "credential and is invalid without it. Collect the grant with "
+            "`eval \"$(signet miner fetch --hotkey <your-ss58> --export)\"`, which "
+            "sets all four variables, rather than exporting them by hand."
+        )
+    elif code == "AccessDenied":
+        message += (
+            "\n\nA grant may only write its own prefix. Check that --prefix starts "
+            "with the hotkey the grant was issued to, and that it has not expired."
+        )
+    return message
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-dir", type=Path, required=True)
@@ -121,7 +154,10 @@ def main() -> int:
         s3 = client()
         for name in files:
             key = f"{args.prefix}/{args.revision}/{name}"
-            s3.upload_file(str(args.model_dir / name), args.bucket, key)
+            try:
+                s3.upload_file(str(args.model_dir / name), args.bucket, key)
+            except Exception as exc:
+                raise SystemExit(upload_failure(exc, key)) from exc
             print(f"  uploaded {key}", flush=True)
 
     print(f"\nreadable at {manifest.model.base_url}/")

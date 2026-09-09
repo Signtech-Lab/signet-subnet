@@ -275,7 +275,7 @@ def test_gitignore_refuses_weights_anywhere_in_the_tree():
     import subprocess
 
     for candidate in (
-        "models/x.safetensors", "signet/x.pt", "docker/reference_model/model.safetensors",
+        "models/x.safetensors", "signet/x.pt", "reference_model/model.safetensors",
         "x.ckpt", "nested/deep/adapter.gguf",
     ):
         result = subprocess.run(

@@ -2,9 +2,9 @@
 
 Everything else is real: a real corpus draw, a real manifest, real gate
 evaluation, real metric computation over real strings, real derangement, real
-composite, real emission weights. Only the sandboxed execution and the
-reference-keypoint extraction are stubbed, because those need Docker and
-MediaPipe respectively.
+composite, real emission weights. Only the sandboxed execution is stubbed,
+because it needs a GPU, kernel namespaces and a model that takes minutes to
+load.
 
 The point is to catch the failures that unit tests structurally cannot: a stage
 that is never wired to the one before it, a directory nothing populates, a

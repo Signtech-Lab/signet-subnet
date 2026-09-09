@@ -60,9 +60,10 @@ is put back.
 free.** A 47 GiB card fits a 40 GiB budget with the other 7 GiB held by another
 process, and the first submission to use what the protocol promised it OOMs
 part-way through its own `load()`: which the round scores as R03, the miner
-shipping a model that does not load, for memory the miner never had. Found on a
-host running one other job, where the card reported exactly 40.0 GiB free against
-the 40 GiB budget. `cap_vram` now checks free memory alongside size and raises
+shipping a model that does not load, for memory the miner never had. The margin
+is thinner than it looks: on a 47.4 GiB card one unrelated 3.6 GiB job leaves 43
+GiB free, so a second small tenant is all it takes to put the promised 40 GiB out
+of reach. `cap_vram` now checks free memory alongside size and raises
 the infrastructure fault before applying the cap, so the validator abstains
 instead of rejecting somebody. `docs/validator.md` says the card has to be free
 rather than merely large enough.

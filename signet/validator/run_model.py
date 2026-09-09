@@ -121,10 +121,9 @@ def cap_vram(budget_gib: float, expected_devices: int) -> str:
         # deliver it while another process holds part of it, and the submission
         # would then OOM part-way through its own load(): which this validator
         # scores as R03, the miner shipping a model that does not load, for
-        # memory the miner never had. Measured on a host running one other job:
-        # a 47 GiB card with 7 GiB taken reports 40.0 GiB free against a 40 GiB
-        # budget, so the very first submission to use what it was promised is
-        # rejected for it.
+        # memory the miner never had. The margin is thinner than it looks: on a
+        # 47.4 GiB card one unrelated 3.6 GiB job leaves 43 GiB, so a second
+        # small tenant is all it takes to put the promised 40 GiB out of reach.
         free = torch.cuda.mem_get_info(index)[0] / (1024 ** 3)
         if free < budget_gib:
             raise RuntimeError(

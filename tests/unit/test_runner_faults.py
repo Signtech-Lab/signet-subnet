@@ -127,9 +127,9 @@ class TestTheBudgetMustBeFreeNotMerelyFit:
     which the round scores as R03: the miner shipping a model that does not load,
     for memory the miner never had.
 
-    Not hypothetical. Measured on a host running one other job: a 47.4 GiB card
-    with 7.4 GiB taken reports 40.0 GiB free against the 40 GiB budget, so the
-    first submission to use what the protocol promised it is rejected for it.
+    The margin is thinner than it looks: measured on a 47.4 GiB card, one
+    unrelated 3.6 GiB job leaves 43 GiB free, so a second small tenant is all it
+    takes to put the promised 40 GiB out of reach.
     """
 
     @pytest.fixture

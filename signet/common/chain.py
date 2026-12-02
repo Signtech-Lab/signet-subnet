@@ -1,7 +1,8 @@
 """Chain access.
 
-The subnet's on-chain surface is deliberately small: miners write one commitment,
-validators read all commitments and set weights. Everything else (manifests,
+The subnet's on-chain surface is deliberately small: validators read the
+metagraph and set weights. Miners no longer write anything here; they submit
+through the owner's API (see ``signet.submission``). Everything else (manifests,
 weights, scoring records) lives off-chain, bound to the chain only by the digests
 inside those commitments.
 
@@ -22,22 +23,14 @@ must stay usable without it.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from signet.common.commitments import Commitment, CommitmentError, is_ours
 
 log = logging.getLogger(__name__)
-
-#: The commitments pallet stores the payload in a single ``Raw<len>`` field.
-#:
-#: 128 is the codec's own ceiling, not a budget chosen here. Verified by composing
-#: ``Commitments.set_commitment`` against finney's live metadata: ``Raw128``
-#: encodes and ``Raw129`` fails with "no variant named Raw129", because the
-#: pallet's ``Data`` enum stops there. A longer payload cannot be committed at
-#: all, so the grammar is designed inside this limit rather than against a guess.
-MAX_RAW_FIELD_BYTES = 128
-
 
 @dataclass(frozen=True)
 class NeuronView:
@@ -104,9 +97,11 @@ def connect(network: str = "finney"):
     return bt.Subtensor(network)
 
 
-def load_wallet(name: str, hotkey: str):
+def load_wallet(name: str, hotkey: str, path: str | None = None):
     import bittensor as bt
 
+    if path:
+        return bt.Wallet(name=name, hotkey=hotkey, path=path)
     return bt.Wallet(name=name, hotkey=hotkey)
 
 
@@ -192,86 +187,6 @@ def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
         neurons=neurons,
         submissions=submissions,
     )
-
-
-def fetch_commitments(subtensor, netuid: int) -> tuple[dict[str, str], set[str]]:
-    """Every hotkey's raw commitment payload, unparsed, plus who is registered.
-
-    :func:`fetch_metagraph` is the validator's view: it keeps only this subnet's
-    manifest commitments and parses them. The grant service needs the opposite,
-    because a grant request occupies the same one commitment slot under a
-    different magic string, so filtering to manifests here would hide every
-    request. Both read the same single metagraph call.
-
-    The registered set travels with the payloads rather than being fetched again:
-    a hotkey that deregistered between the two reads would otherwise be served a
-    credential for a slot nobody is accountable for.
-    """
-    graph = subtensor.subnets.metagraph(netuid=netuid)
-
-    payloads: dict[str, str] = {}
-    for uid, record in sorted(graph.commitments.items()):
-        if getattr(record, "encrypted", False) and not getattr(record, "revealed", None):
-            log.debug("uid %s holds an unrevealed commitment", uid)
-            continue
-        payload = getattr(record, "data", None)
-        # As in fetch_metagraph: the signer of the write is who the request is
-        # from, so a grant is minted for the account that asked rather than for
-        # whoever holds its uid by the time this runs.
-        hotkey = str(getattr(record, "hotkey", "") or "")
-        if not payload or not hotkey:
-            continue
-        payloads[hotkey] = str(payload)
-
-    return payloads, {str(n.hotkey) for n in graph.neurons}
-
-
-def write_commitment(subtensor, wallet, netuid: int, commitment: Commitment) -> tuple[bool, str]:
-    """Publish a miner's commitment.
-
-    v11 exposes no ``set_commitment`` intent, so the Commitments call is composed
-    directly and submitted through the raw-call path. The payload goes in one
-    ``Raw<len>`` field, which is what the pallet's ``CommitmentInfo`` expects and
-    what :func:`fetch_metagraph` decodes back.
-
-    Signed with the **hotkey**: a commitment is a statement by the neuron, and
-    the default signer is the coldkey.
-    """
-    return write_raw_commitment(subtensor, wallet, netuid, commitment.encode())
-
-
-def write_raw_commitment(subtensor, wallet, netuid: int, payload: str) -> tuple[bool, str]:
-    """Publish an arbitrary payload into the hotkey's one commitment slot.
-
-    A manifest commitment and an upload-grant request are the same on-chain
-    write under different magic strings, and there is exactly one slot per
-    hotkey, so they share this. Keeping one implementation is the point: the SDK
-    exposes no ``set_commitment`` intent, the Commitments call has to be composed
-    by hand, and a second hand-composed copy is a second thing to get wrong.
-    """
-    raw = payload.encode("utf-8")
-    if len(raw) > MAX_RAW_FIELD_BYTES:
-        return False, f"payload is {len(raw)} bytes, above the {MAX_RAW_FIELD_BYTES}-byte limit"
-
-    from bittensor._generated import calls
-
-    call = calls.Commitments.set_commitment(
-        netuid=netuid,
-        info={"fields": [[{f"Raw{len(raw)}": raw}]]},
-    )
-    try:
-        result = subtensor.submit_call(call, wallet, signer="hotkey")
-    except Exception as exc:  # noqa: BLE001, reported to the operator verbatim
-        log.exception("set_commitment raised")
-        return False, str(exc)
-
-    if bool(getattr(result, "success", False)):
-        return True, payload
-    # `error` is the decoded ChainError when the chain rejected the call, and it
-    # names the pallet error; `message` is the status line and is often just
-    # "Extrinsic failed". An operator debugging a commitment needs the first.
-    return False, str(getattr(result, "error", None) or getattr(result, "message", "")
-                      or "set_commitment failed")
 
 
 def submit_weights(
@@ -376,3 +291,233 @@ def resolve_weight_vector(
             values.append(burn)
 
     return uids, values
+
+
+# ---------------------------------------------------------------------------
+# Submissions through the owner's API
+#
+# The miner's CLI signs requests and pays the fee; the API checks signatures and
+# reads the payment back from chain events. Both go through here so that the
+# SDK's shape is known in one place, as everything above is.
+# ---------------------------------------------------------------------------
+
+
+class ChainCallFailed(RuntimeError):
+    """The chain did not accept an extrinsic. Nothing it did took effect."""
+
+
+def sign_request(signer, *, method: str, path: str, body: bytes, receiver: str) -> dict[str, str]:
+    """``btauth/1`` headers for one HTTP request, signed by ``signer``'s hotkey.
+
+    ``signer`` is a ``Wallet`` or a keypair. ``path`` is the request target
+    exactly as sent; the receiver binds the signature to one service, so a
+    captured request cannot be replayed against another.
+    """
+    from bittensor import http_auth
+
+    return http_auth.sign(signer, method=method, path=path, body=body, receiver_ss58=receiver)
+
+
+class RequestRejected(RuntimeError):
+    """A signed request did not verify. ``code`` says why, for the response."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def nonce_store(retention_seconds: float):
+    """Replay protection for :func:`verify_request`: one per process."""
+    from bittensor import http_auth
+
+    return http_auth.InMemoryNonceStore(retention=retention_seconds)
+
+
+def verify_request(headers, body: bytes, *, method: str, path: str, receiver: str,
+                   store, max_age: float = 60.0) -> str:
+    """The sr25519 hotkey that signed this request, or RequestRejected.
+
+    The scheme is pinned to sr25519 rather than read from the request: the
+    sender's address does not encode a scheme, so trusting the header would let
+    a signature under a weaker scheme pass for the hotkey. The SDK only accepts
+    the pin from 11.3; older ones trust the header, which is why the API pins
+    its own SDK version.
+    """
+    from bittensor import http_auth
+
+    sr25519 = 1
+    try:
+        caller = http_auth.verify(
+            headers, body, method=method, path=path, self_hotkey_ss58=receiver,
+            expected_crypto_type=sr25519, max_age=max_age, nonce_store=store,
+        )
+    except http_auth.StaleRequest as exc:
+        raise RequestRejected("stale_request", f"{exc}; check this machine's clock") from None
+    except http_auth.ReplayedRequest as exc:
+        raise RequestRejected("replayed_request", str(exc)) from None
+    except http_auth.WrongReceiver as exc:
+        raise RequestRejected("wrong_receiver", str(exc)) from None
+    except http_auth.AuthError as exc:
+        raise RequestRejected("bad_signature", str(exc)) from None
+    return str(caller.hotkey_ss58)
+
+
+def keypair_from_secret(secret: str):
+    """A keypair from a ``//URI``, a mnemonic, or a 0x-hex seed: how the API
+    holds the hotkey it signs receipts with."""
+    from bittensor.sp_core import Keypair
+
+    secret = secret.strip()
+    if secret.startswith("0x"):
+        return Keypair.create_from_seed(secret)
+    if len(secret.split()) >= 12:
+        return Keypair.create_from_mnemonic(secret)
+    return Keypair.create_from_uri(secret)
+
+
+def verify_signature(ss58: str, message: bytes, signature: bytes) -> bool:
+    """Whether ``signature`` is ``ss58``'s sr25519 signature over ``message``."""
+    from bittensor.sp_core import Keypair
+
+    try:
+        return bool(Keypair(ss58_address=ss58).verify(message, signature))
+    except Exception:  # noqa: BLE001, a malformed address or signature is just invalid
+        return False
+
+
+def stake_alpha_rao(subtensor, *, coldkey: str, hotkey: str, netuid: int) -> int:
+    """Alpha ``coldkey`` has staked on ``hotkey`` in ``netuid``, in rao."""
+    balance = subtensor.staking.get(coldkey, hotkey, netuid)
+    return int(getattr(balance, "rao", balance))
+
+
+def fee_payment_call(
+    subtensor, *, netuid: int, fee_hotkey: str, fee_coldkey: str, alpha_rao: int,
+    source_hotkey: str,
+):
+    """The call that pays a submission fee; see ``signet.submission.payment``.
+
+    A ``transfer_stake`` to the fee coldkey on the fee hotkey, preceded by a
+    ``move_stake`` when the miner's alpha sits on another hotkey. ``batch_all``
+    makes the two atomic: the move never lands without the transfer.
+    """
+    from bittensor._generated.calls import SubtensorModule, Utility
+
+    transfer = SubtensorModule.transfer_stake(
+        destination_coldkey=fee_coldkey, hotkey=fee_hotkey,
+        origin_netuid=netuid, destination_netuid=netuid, alpha_amount=alpha_rao,
+    )
+    if source_hotkey == fee_hotkey:
+        return transfer
+    move = SubtensorModule.move_stake(
+        origin_hotkey=source_hotkey, destination_hotkey=fee_hotkey,
+        origin_netuid=netuid, destination_netuid=netuid, alpha_amount=alpha_rao,
+    )
+    # Nested calls must be composed first: batch_all rejects raw call tuples
+    # with "expected an enum variant".
+    return Utility.batch_all(calls=[subtensor.compose(move), subtensor.compose(transfer)])
+
+
+def submit_coldkey_call(subtensor, wallet, call) -> tuple[int, str, int]:
+    """Sign with the coldkey, wait for finality; return (block, block hash, index).
+
+    Submitted in the clear: an MEV-shielded carrier would put the call inside an
+    encrypted wrapper, and the API finds a payment by its block and extrinsic
+    index. ``shielded`` only exists on newer SDKs, and on those only account
+    registration defaults to shielding, so it is passed when it exists.
+    """
+    kwargs = {"signer": "coldkey", "wait_for_inclusion": True, "wait_for_finalization": True}
+    try:
+        if "shielded" in inspect.signature(subtensor.submit_call).parameters:
+            kwargs["shielded"] = False
+    except (TypeError, ValueError):
+        pass
+    result = subtensor.submit_call(call, wallet, **kwargs)
+    if not bool(getattr(result, "success", False)):
+        raise ChainCallFailed(str(getattr(result, "error", None) or getattr(result, "message", "")
+                                  or "the extrinsic failed"))
+    extrinsic_id = str(getattr(result, "extrinsic_id", "") or "")
+    block_hash = str(getattr(result, "block_hash", "") or "").lower()
+    try:
+        number, index = (int(part) for part in extrinsic_id.split("-"))
+    except ValueError:
+        raise ChainCallFailed(
+            f"the extrinsic landed in block {block_hash} but its position could not be read "
+            f"({extrinsic_id!r})"
+        ) from None
+    return number, block_hash, index
+
+
+def finalized_block(subtensor) -> int:
+    try:
+        return int(subtensor.finalized_block)
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read the finalized head: {exc}") from exc
+
+
+def block_hash(subtensor, number: int) -> str | None:
+    """The hash of block ``number``, lowercase, or None if there is none."""
+    try:
+        info = subtensor.block_info(block=number)
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read block {number}: {exc}") from exc
+    return None if info is None else str(info.hash).lower()
+
+
+def block_timestamp(subtensor, number: int) -> datetime:
+    try:
+        stamp = subtensor.timestamp(block=number)
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read the time of block {number}: {exc}") from exc
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def block_events(subtensor, number: int) -> list:
+    """Every ``System.Events`` record of a block, undecoded beyond the SDK's own."""
+    from bittensor._generated import storage
+
+    try:
+        events = subtensor.query(storage.System.Events, block=number)
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read the events of block {number}: {exc}") from exc
+    events = getattr(events, "value", events)
+    return list(events or [])
+
+
+def _account(value) -> str | None:
+    value = getattr(value, "value", value)
+    return str(value) if value else None
+
+
+def hotkey_owner(subtensor, hotkey: str, *, block: int | None = None) -> str | None:
+    """The coldkey that owns ``hotkey`` (at ``block``), or None if nobody does."""
+    from bittensor._generated import storage
+
+    try:
+        owner = _account(subtensor.query(storage.SubtensorModule.Owner, [hotkey], block=block))
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read the owner of {hotkey}: {exc}") from exc
+    # An unowned hotkey reads back as the all-zero account.
+    return None if owner in (None, "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM") else owner
+
+
+def registered_uid(subtensor, netuid: int, hotkey: str) -> int | None:
+    from bittensor._generated import storage
+
+    try:
+        uid = subtensor.query(storage.SubtensorModule.Uids, [netuid, hotkey])
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read the uid of {hotkey}: {exc}") from exc
+    uid = getattr(uid, "value", uid)
+    return None if uid is None else int(uid)
+
+
+def stake_transfers_enabled(subtensor, netuid: int) -> bool:
+    """``TransferToggle``: off means every ``transfer_stake`` fails, fee included."""
+    from bittensor._generated import storage
+
+    try:
+        value = subtensor.query(storage.SubtensorModule.TransferToggle, [netuid])
+    except Exception as exc:
+        raise ChainUnavailable(f"could not read TransferToggle: {exc}") from exc
+    return bool(getattr(value, "value", value))

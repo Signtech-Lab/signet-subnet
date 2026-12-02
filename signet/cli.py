@@ -3,10 +3,9 @@
 Before this there were two entry points and eleven scripts, and knowing which to
 run meant reading the directory. The work is the same; this is the front door.
 
-    signet miner grant     ask for upload access
-    signet miner fetch     collect the sealed grant
-    signet miner upload    publish a model to the store
-    signet miner commit    commit the manifest on chain
+    signet miner check     check a weights file the way the API will
+    signet miner submit    pay the fee, upload, and get a signed receipt
+    signet miner status    show your submission for a round
     signet miner eval      score yourself on clips you control
 
     signet validator run        score rounds and set weights
@@ -16,8 +15,9 @@ run meant reading the directory. The work is the same; this is the front door.
 
     signet audit verify    check a published round follows from its evidence
 
-    signet owner grants    run the upload-grant service
-    signet owner pool      build a public-corpus pool for a rehearsal
+    signet owner settings   show or change the API's submission settings
+    signet owner spec       derive an architecture spec from a checkpoint
+    signet owner pool       build a public-corpus pool for a rehearsal
 
 Each command is the script it always was, so `--help` on any of them is that
 script's own help and there is one implementation rather than two that drift.
@@ -36,7 +36,7 @@ from signet import banner
 ROOT = Path(__file__).resolve().parents[1]
 
 #: Commands that keep running, and so have something to start up.
-LONG_RUNNING = {("validator", "run"), ("owner", "grants")}
+LONG_RUNNING = {("validator", "run")}
 
 
 def _banner_suppressed() -> bool:
@@ -54,16 +54,14 @@ class Command:
 
 GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
     "miner": (
-        "publish a model and commit it",
+        "submit a model for the current round",
         (
-            Command("grant", "scripts/request_upload_grant.py",
-                    "commit a request for upload access"),
-            Command("fetch", "scripts/fetch_upload_grant.py",
-                    "collect and decrypt the sealed grant"),
-            Command("upload", "scripts/upload_submission.py",
-                    "upload a model directory to the submission store"),
-            Command("commit", "neurons/miner.py",
-                    "check a manifest and commit it on chain"),
+            Command("check", "scripts/check_submission.py",
+                    "check a weights file the way the API will"),
+            Command("submit", "scripts/submit_model.py",
+                    "pay the fee, upload, and get a signed receipt"),
+            Command("status", "scripts/submission_status.py",
+                    "show your submission for a round"),
             Command("eval", "scripts/local_eval.py",
                     "score yourself on clips you control"),
         ),
@@ -91,8 +89,10 @@ GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
     "owner": (
         "run the subnet's own services",
         (
-            Command("grants", "scripts/grant_service.py",
-                    "issue sealed, prefix-scoped upload grants"),
+            Command("settings", "scripts/owner_settings.py",
+                    "show or change the API's submission settings"),
+            Command("spec", "scripts/architecture_spec.py",
+                    "derive an architecture spec from a checkpoint"),
             Command("pool", "scripts/pool_from_public_corpora.py",
                     "assemble a public-corpus pool for a rehearsal"),
         ),

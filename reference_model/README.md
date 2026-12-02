@@ -1,8 +1,9 @@
 # Reference model
 
-What a miner publishes: one repository holding weights, the loader below, and
-nothing else. There is nothing to build: the validator runs your model in the
-environment named by your manifest (`runtime/<profile>/`).
+A loader for the network's architecture: the class the network itself drives to
+turn a clip into English. Miners do not ship it. A submission is only the
+weights file (see `docs/miner.md`); this is here so you can run the same wiring
+locally while you train.
 
 ```
 your-repo/
@@ -29,24 +30,18 @@ substituting an untrained layer, because an untrained projection decodes noise
 that still scores like a submission: a visible failure to load is better than
 an invisible failure to mean anything.
 
-Upload the finished repository to the subnet's store and commit the manifest it
-prints:
+When the weights are trained, check them and submit the one file:
 
 ```bash
-export SIGNET_R2_ACCESS_KEY_ID=... SIGNET_R2_SECRET_ACCESS_KEY=... \
-       SIGNET_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
-signet miner upload --model-dir ./my-model \
-    --prefix <your-hotkey>/asl --revision v1 \
-    --total-parameters <n> --architecture-family <family> --base-model <base>
-
-signet miner commit --manifest manifest.json \
-    --manifest-uri https://models.signtech.ai/<your-hotkey>/asl/v1/manifest.json --dry-run
+signet miner check --weights ./my-model/model.safetensors
+signet miner submit --weights ./my-model/model.safetensors \
+    --wallet.name <coldkey> --wallet.hotkey <hotkey>
 ```
 
-`--dry-run` runs every check the validator runs at admission (declared files
-present and hashed, entry module among them, runtime offered by the network,
-parameter declaration well-formed) and prints the commitment payload. It costs
-a second; a rejected submission costs a round.
+`check` reads only the safetensors header and tells you everything the API
+would refuse (a tensor missing, extra, or a different shape from the published
+architecture; a dtype, size or parameter count outside the round's limits)
+before you pay anything.
 
 The contract, in full, is the class in `signet_model.py`:
 

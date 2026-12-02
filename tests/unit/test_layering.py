@@ -35,10 +35,22 @@ LIGHT_MODULES = [
     "signet.scoring.bootstrap",
     "signet.scoring.emissions",
     "signet.holdout.corpus",
-    "signet.miner.submit",
+    "signet.submission.safetensors",
+    "signet.submission.architecture",
+    "signet.submission.settings",
+    "signet.submission.rounds",
+    "signet.submission.payment",
+    "signet.submission.protocol",
+    "signet.submission.checks",
+    "signet.submission.client",
+    "signet.submission.state",
+    "signet.submission.upload",
+    "signet.submission.miner_flow",
+    "signet.submission.cli_common",
 ]
 
-HEAVY = {"torch", "mediapipe", "cv2", "transformers", "numpy", "bittensor"}
+HEAVY = {"torch", "mediapipe", "cv2", "transformers", "numpy", "bittensor",
+         "bittensor_core", "boto3", "botocore"}
 
 
 @pytest.fixture

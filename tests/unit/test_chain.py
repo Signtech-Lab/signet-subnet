@@ -10,16 +10,13 @@ from __future__ import annotations
 import inspect
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from signet.common.chain import (
-    MAX_RAW_FIELD_BYTES,
     MetagraphView,
     NeuronView,
     SubmissionRecord,
-    fetch_commitments,
     resolve_weight_vector,
 )
 from signet.common.commitments import Commitment
@@ -209,10 +206,6 @@ class TestCommitmentPath:
         with pytest.raises(SchemaError):
             self._manifest(runtime="something-we-do-not-run")
 
-    def test_preflight_passes_a_valid_submission(self):
-        from signet.miner.submit import preflight
-
-        assert preflight(self._manifest()) == []
 
     def test_declared_paths_stay_inside_the_artifact(self):
         from signet.common.schemas import SchemaError
@@ -220,98 +213,6 @@ class TestCommitmentPath:
         for bad in ("../escape.bin", "/etc/passwd"):
             with pytest.raises(SchemaError):
                 self._manifest(files_sha256={"signet_model.py": "ef" * 32, bad: "cd" * 32})
-
-
-class FakeGraph:
-    """The shape `subtensor.subnets.metagraph()` really returns.
-
-    Checked against finney netuid 3, which uses commitments: `commitments` is
-    keyed by **uid as an int**, and each `NeuronCommitment` carries `uid`,
-    `hotkey`, `block`, `data` (already decoded to `str`), `encrypted` and
-    `revealed`. The hotkey on the record is the account that signed the write,
-    which is why the readers attribute to it rather than to the neuron holding
-    that uid now.
-    """
-
-    def __init__(self, neurons: dict[int, str], commitments: dict[int, str],
-                 *, unrevealed: set[int] = frozenset()):
-        self.block = 100
-        self.owner_hotkey = "owner"
-        self.neurons = [
-            SimpleNamespace(uid=uid, hotkey=hk, total_stake=1.0, validator_permit=False)
-            for uid, hk in neurons.items()
-        ]
-        self.commitments = {
-            uid: SimpleNamespace(
-                uid=uid, hotkey=neurons.get(uid, f"unregistered-{uid}"),
-                data=data, block=90,
-                encrypted=uid in unrevealed, revealed=[],
-            )
-            for uid, data in commitments.items()
-        }
-
-
-class FakeSubtensor:
-    def __init__(self, graph: FakeGraph):
-        self.subnets = SimpleNamespace(metagraph=lambda netuid: graph)
-
-
-class TestRawCommitments:
-    """`fetch_commitments` is what the grant service reads. It must not filter,
-    because a grant request occupies the same commitment slot as a manifest under
-    a different magic string."""
-
-    def graph(self) -> FakeGraph:
-        return FakeGraph(
-            neurons={0: "owner", 1: "alice", 2: "bob", 3: "carol"},
-            commitments={
-                1: "signet-grant/1|" + "A" * 43,
-                2: "signet/2|deadbeef|https://example.invalid/m.json",
-                3: "somebody-elses-subnet/7|whatever",
-            },
-        )
-
-    def test_a_grant_request_is_returned_not_filtered_out(self):
-        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
-        assert payloads["alice"].startswith("signet-grant/1|")
-
-    def test_manifests_and_foreign_payloads_come_back_for_the_caller_to_reject(self):
-        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
-        assert set(payloads) == {"alice", "bob", "carol"}
-
-    def test_a_hotkey_with_no_commitment_is_absent_not_empty(self):
-        payloads, _ = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
-        assert "owner" not in payloads
-
-    def test_the_registered_set_is_every_neuron_not_only_the_committers(self):
-        """It comes from the same read as the payloads on purpose: a second call
-        could see a hotkey that deregistered in between and mint for a slot
-        nobody is accountable for."""
-        _, registered = fetch_commitments(FakeSubtensor(self.graph()), netuid=1)
-        assert registered == {"owner", "alice", "bob", "carol"}
-
-    def test_a_payload_is_attributed_to_the_signer_not_to_the_uids_current_holder(self):
-        """A uid recycled between the neuron read and the commitment read would
-        otherwise credit whoever holds the slot now. The record names who signed."""
-        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x"})
-        graph.commitments[1].hotkey = "bob-who-actually-committed"
-        payloads, _ = fetch_commitments(FakeSubtensor(graph), netuid=1)
-        assert payloads == {"bob-who-actually-committed": "x"}
-
-    def test_an_unrevealed_commit_reveal_payload_is_not_parsed_as_a_request(self):
-        """Commit-reveal timelock-encrypts the payload until the chain reveals it
-        at its drand round. There is nothing to read yet."""
-        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "ciphertext"},
-                          unrevealed={1})
-        payloads, registered = fetch_commitments(FakeSubtensor(graph), netuid=1)
-        assert payloads == {}
-        assert registered == {"alice"}
-
-    def test_a_commitment_with_no_hotkey_on_it_is_dropped(self):
-        graph = FakeGraph(neurons={1: "alice"}, commitments={1: "x"})
-        graph.commitments[1].hotkey = ""
-        payloads, _ = fetch_commitments(FakeSubtensor(graph), netuid=1)
-        assert payloads == {}
 
 
 class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
@@ -371,36 +272,6 @@ class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
             assert field in namespaces.NeuronCommitment.__annotations__, (
                 f"the commitment readers use record.{field}, absent from this SDK"
             )
-
-    def test_the_call_signature_the_module_composes_against(self):
-        """`CommitmentInfo` is `Any` in the generated calls, so the payload shape
-        is checked by the codec at compose time and nothing here can catch a
-        mistake in it. Verified once against finney's own metadata: the composed
-        call is pallet 18, call 0, and the payload lands in a `Raw<len>` variant
-        of the `Data` enum. Raw128 composes and Raw129 does not, which is where
-        MAX_RAW_FIELD_BYTES comes from: it is the codec's ceiling, not a
-        self-imposed budget.
-        """
-        calls = pytest.importorskip("bittensor._generated").calls
-        signature = inspect.signature(calls.Commitments.set_commitment)
-        assert list(signature.parameters) == ["netuid", "info"], (
-            "write_raw_commitment composes set_commitment(netuid=, info=)"
-        )
-        assert MAX_RAW_FIELD_BYTES == 128, (
-            "the Data enum stops at Raw128; a larger payload cannot be encoded at all"
-        )
-
-    def test_the_submit_path_takes_the_hotkey_signer(self):
-        """A commitment is a statement by the neuron. `submit_call` defaults to
-        the coldkey, so the signer has to be named, and the name has to be real."""
-        bt = pytest.importorskip("bittensor")
-        executor = pytest.importorskip("bittensor.executor")
-        parameters = inspect.signature(executor.Executor.submit_call).parameters
-        assert "signer" in parameters
-        assert parameters["signer"].default == "coldkey", (
-            "the default is what makes naming signer='hotkey' necessary"
-        )
-        assert hasattr(bt.Subtensor, "submit_call")
 
     def test_the_result_fields_the_module_reads_are_real(self):
         """`success`, `message` and `error` are read off every write result."""

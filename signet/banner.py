@@ -2,8 +2,8 @@
 
 Colour is 256-colour ANSI, off unless the stream is a terminal and off entirely
 under NO_COLOR. That is not politeness: several commands are consumed by the
-shell, and `eval "$(signet miner fetch --export)"` would execute escape codes
-rather than read them.
+shell, and `signet owner settings > current.json` would write escape codes into
+a document that is meant to be posted back.
 """
 
 from __future__ import annotations

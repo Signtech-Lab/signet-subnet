@@ -40,10 +40,10 @@ def test_every_command_has_a_summary_and_a_unique_name():
 
 
 def test_the_usage_line_names_the_command_not_the_file(capsys):
-    """`signet miner fetch --help` should say so, not name the script that
+    """`signet miner submit --help` should say so, not name the script that
     happens to implement it. runpy would have got this wrong."""
-    assert cli.main(["miner", "fetch", "--help"]) == 0
-    assert "usage: signet miner fetch" in capsys.readouterr().out
+    assert cli.main(["miner", "submit", "--help"]) == 0
+    assert "usage: signet miner submit" in capsys.readouterr().out
 
 
 def test_arguments_reach_the_script(capsys):
@@ -70,7 +70,7 @@ def test_help_lists_every_group_and_command(capsys):
 def test_a_bare_group_lists_its_commands(capsys):
     assert cli.main(["miner"]) == 1  # nothing ran, so not a success
     printed = capsys.readouterr().err
-    assert "upload" in printed and "grant" in printed
+    assert "submit" in printed and "check" in printed
 
 
 # ---------------------------------------------------------------------------
@@ -82,8 +82,8 @@ def test_a_bare_group_lists_its_commands(capsys):
 
 class TestBanner:
     def test_no_escape_codes_reach_a_pipe(self, capsys):
-        """`eval "$(signet miner fetch --export)"` is a real invocation. A logo
-        on stdout would be executed by the shell rather than read."""
+        """`signet owner settings > current.json` is a real invocation. A logo
+        on stdout would land in a document that is meant to be posted back."""
         cli.main(["--help"])
         assert "\033" not in capsys.readouterr().out
 

@@ -10,6 +10,38 @@ Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
 as `__spec_version__`; the manifest schema in
 `constants.MANIFEST_SCHEMA_VERSION`.
 
+## Submissions go through the owner's API
+
+Not a spec bump yet: the evaluation side still reads on-chain manifests and is
+rebuilt next. This changes how a miner submits.
+
+**A submission is one `model.safetensors` and nothing else.** Weights for an
+architecture the network publishes, checked against its tensor spec
+(`signet/submission/architectures/`). No loader, config or tokenizer is accepted
+from a miner, so a submission cannot carry code.
+
+**Submitting is one command.** `signet miner submit` checks the file, pays the
+round's fee, uploads through a credential that can write one object key, and
+returns a receipt signed by the API's hotkey. `signet miner check` runs the API's
+file checks locally, and `signet miner status` shows a submission with its
+receipt verified.
+
+**Each hotkey submits once per round, each coldkey through one hotkey.** Rounds
+are UTC days. The fee is Signet alpha transferred (`transfer_stake`) to the
+owner's fee coldkey on the fee hotkey, proven from the extrinsic's events, and
+never refunded. A payment is saved locally the moment it is final and reused if
+the run is interrupted, so nobody pays twice.
+
+**The owner changes settings without a release.** Fee, architectures, dtypes,
+size and parameter limits and the evaluation time limit are versioned documents
+the API keeps forever; a change takes effect after an hour's notice
+(`signet owner settings`). `signet owner spec` derives an architecture spec from
+a reference checkpoint.
+
+**Removed:** `signet miner grant`, `fetch`, `upload` and `commit`, the sealed
+upload-grant service (`signet owner grants`, `signet/grants/`), and the on-chain
+manifest commit. The SDK floor is now `bittensor>=11.1.0,<12`.
+
 ## Four things that only a live chain could show
 
 Not a spec change. The previous pass verified the v11 call surface by reading the

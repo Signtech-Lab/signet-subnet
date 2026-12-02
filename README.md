@@ -5,13 +5,15 @@
 <h1 align="center">Signet</h1>
 
 **The sign-language translation subnet.** Miners train American Sign Language ->
-English models and publish frozen artifacts. Validators execute those artifacts
-themselves (offline, with networking disabled, on private footage that has never
-been published) and score the English they produce.
+English models on an architecture the network publishes and submit the weights,
+one file per round. The network runs those weights itself (offline, with
+networking disabled, on private footage that has never been published) and
+scores the English they produce.
 
 Miners serve nothing. There is no endpoint, no uptime component, and no latency
-in the score. A submission is a model (weights and the class that loads them)
-and one digest on chain. The validator supplies the environment it runs in.
+in the score. A submission is one weights file, paid for with an alpha fee and
+acknowledged by a receipt the subnet's API signs. It contains no code: the
+loader, config and tokenizer are the network's.
 
 ---
 
@@ -19,14 +21,14 @@ and one digest on chain. The validator supplies the environment it runs in.
 
 ```mermaid
 flowchart LR
-    A["Miner trains<br/>a model"] --> B["Commits one<br/>digest on chain"]
-    B --> C["Validator runs it<br/>offline, no network"]
+    A["Miner trains<br/>weights"] --> B["Submits one file<br/>per round, pays the fee"]
+    B --> C["The network runs it<br/>offline, no network"]
     C --> D["Scores the English<br/>on private clips"]
     D --> E["Sets weights<br/>on chain"]
 ```
 
-The miner does no work after the commitment. There is no endpoint to keep up,
-and nothing about the submission changes between the digest and the score.
+The miner does no work after submitting. There is no endpoint to keep up, and
+nothing about the submission changes between the receipt and the score.
 
 ## Why it is built this way
 
@@ -70,16 +72,17 @@ signet/
   scoring/     metrics, grounding, gates, aggregation, emissions, duplicates
   holdout/     private corpus selection and rotation
   validator/   fetch, verify, execute, score
-  miner/       build and commit a submission
-neurons/       miner.py and validator.py entrypoints
+  submission/  the submission API's rules: weights-file checks, architecture
+               specs, live settings, the fee and how it is proven, the miner CLI
+neurons/       the validator entrypoint
 runtime/       the environments submissions execute in, pinned by lock digest
 reference_model/  a loader skeleton to fork; ships no weights
 docs/          protocol, miner, validator, design
 ```
 
 The base install is three small packages. `common`, `scoring`, `holdout` and
-`miner` import no tensor, vision or video stack, so a miner can build and check
-a submission (and anyone can re-score a published round) without torch. That
+`submission` import no tensor, vision or video stack, so a miner can check and
+submit a model (and anyone can re-score a published round) without torch. That
 layering is enforced by `tests/unit/test_layering.py`, not merely documented.
 
 ---
@@ -90,23 +93,17 @@ layering is enforced by `tests/unit/test_layering.py`, not merely documented.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
-signet miner commit --manifest manifest.json \
-    --manifest-uri https://models.signtech.ai/<hotkey>/asl/v1/manifest.json --dry-run
+pip install -e ".[r2]"
+signet miner check --weights ./model.safetensors
+signet miner submit --weights ./model.safetensors --wallet.name <w> --wallet.hotkey <h>
 ```
 
-`--dry-run` runs every check the validator will run at admission and prints the
-commitment payload. It costs a second; a rejected submission costs a round.
-
-There is nothing to build. Publish one repository holding your weights and a
-`signet_model.py` implementing `load()` and `translate()`; the validator runs it
-in the network's own runtime. Fork `reference_model/` for the contract:
-
-it is a loader skeleton, not a model. **This repository ships no weights.** You
-start from a public base model and train your own; see
+A submission is one `model.safetensors` for the network's architecture: weights
+only, no code. `check` runs every test the API applies to the file before you
+pay anything; `submit` pays the round's fee in alpha, uploads, and returns a
+receipt signed by the API. One submission per hotkey per round. **This
+repository ships no weights**: you train your own; see
 [docs/miner.md](docs/miner.md).
-
-See [docs/miner.md](docs/miner.md).
 
 ### Validator
 
@@ -130,10 +127,10 @@ subnet's central claim to hold. See [docs/validator.md](docs/validator.md).
 
 | | |
 |---|---|
-| Model | Uploaded to the subnet's store under `<prefix>/<revision>/`, public to read, every file pinned by **SHA-256** |
-| Loader | `signet_model.py` exposing `load()` and `translate(video_path)`; the module is declared and hashed like the weights |
-| Runtime | One of the network's published environments, named in the manifest. Miners build no images |
-| Manifest | One JSON document; its digest is what goes on chain |
+| Model | One `model.safetensors` per round, uploaded through the owner's API and pinned by **SHA-256** |
+| Architecture | One the network publishes: every tensor name and shape fixed by a spec in `signet/submission/architectures/` |
+| Code | None. The architecture's loader, config and tokenizer are the network's; miners build nothing executable |
+| Fee | Signet alpha, transferred to the owner's fee coldkey on the fee hotkey; amount in the API's settings; never refunded |
 | Input | Raw `.mp4`, handed to `translate()` one clip at a time |
 | Output | English text per clip. Nothing else |
 | Budget | 40 GiB of VRAM on one GPU. Every miner starts from the same published base, so there is no parameter ceiling: what bounds a submission is fitting in the memory every validator provides |
@@ -171,20 +168,20 @@ are on `signet <group> <command> --help`.
 
 | Command | For | Does |
 |---|---|---|
-| `signet miner grant` | miner | Commit a request for upload access |
-| `signet miner fetch` | miner | Collect and decrypt the sealed grant |
-| `signet miner upload` | miner | Upload a model directory to the submission store |
-| `signet miner commit` | miner | Check a manifest and commit it on chain |
+| `signet miner check` | miner | Check a weights file the way the API will |
+| `signet miner submit` | miner | Pay the fee, upload, and get a signed receipt |
+| `signet miner status` | miner | Show your submission for a round |
 | `signet miner eval` | miner | Score yourself on clips you control |
 | `signet validator run` | validator | Score rounds and set weights |
 | `signet validator provision` | validator | Install and verify the runtime submissions execute in |
 | `signet validator rehearse` | validator | Run a full round without touching the chain |
 | `signet validator corpus` | validator | Build the held-out index from clips and translations |
 | `signet audit verify` | audit | Check a round bundle follows from its own evidence |
-| `signet owner grants` | owner | Issue sealed, prefix-scoped upload grants |
+| `signet owner settings` | owner | Show or change the API's submission settings |
+| `signet owner spec` | owner | Derive an architecture spec from a checkpoint |
 | `signet owner pool` | owner | Assemble a public-corpus pool for a rehearsal |
 
-`signet miner eval` is the one worth running before every commit. It cannot
+`signet miner eval` is the one worth running before every submission. It cannot
 tell you your real score, but it tells you whether your output is well-formed
 and what your grounding ratio looks like, which is the gate that rejects a
 model that otherwise scores well.
@@ -236,10 +233,11 @@ reference used was the committed one. See [docs/validator.md](docs/validator.md)
 
 ## Changes and security
 
-The **spec version** is what a miner needs to track: it is committed on chain
-with every submission, and a validator running one spec rejects manifests built
-for another. Breaking changes and the reasoning behind them are in
-[CHANGELOG.md](CHANGELOG.md).
+The **spec version** is what a miner needs to track. Breaking changes and the
+reasoning behind them are in [CHANGELOG.md](CHANGELOG.md). Submission settings
+(the fee, the accepted architectures, the size and parameter limits) change
+without a release, with at least an hour's notice, and the API publishes every
+version it has ever had at `/api/v1/settings/history`.
 
 The sandbox is the trust boundary: validators execute anonymous code on their
 own hardware. Report anything that escapes it, or that earns a score it did not

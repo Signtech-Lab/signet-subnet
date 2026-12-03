@@ -47,6 +47,8 @@ LIGHT_MODULES = [
     "signet.submission.upload",
     "signet.submission.miner_flow",
     "signet.submission.cli_common",
+    "signet.evaldata.bundle",
+    "signet.evaldata.sync",
 ]
 
 HEAVY = {"torch", "mediapipe", "cv2", "transformers", "numpy", "bittensor",

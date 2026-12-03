@@ -12,6 +12,7 @@ run meant reading the directory. The work is the same; this is the front door.
     signet validator provision  install the runtime submissions execute in
     signet validator rehearse   run a full round without touching the chain
     signet validator corpus     build the held-out index
+    signet validator sync       fetch each round's models and evaluation data
 
     signet audit verify    check a published round follows from its evidence
 
@@ -77,6 +78,8 @@ GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
                     "run a full round without touching the chain"),
             Command("corpus", "scripts/build_corpus_index.py",
                     "build the held-out index from clips and translations"),
+            Command("sync", "scripts/sync_round_data.py",
+                    "fetch each round's models and evaluation data, verified"),
         ),
     ),
     "audit": (

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from signet import __spec_version__
 
@@ -41,3 +42,40 @@ def fetch_bytes(url: str, *, timeout: float = 60.0) -> bytes:
         raise FetchError(f"HTTP {exc.code} for {url}") from exc
     except urllib.error.URLError as exc:
         raise FetchError(f"{url} unreachable: {exc.reason}") from exc
+
+
+def download(url: str, dest: Path, *, max_bytes: int, timeout: float = 300.0) -> int:
+    """Stream the URL's body into ``dest``; return the byte count.
+
+    Refuses a body longer than ``max_bytes`` without reading past it, and writes
+    to ``dest`` only once the whole body has arrived: a broken download leaves
+    nothing behind that could be mistaken for the file.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(dest.name + ".part")
+    written = 0
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response, \
+                open(partial, "wb") as out:
+            while chunk := response.read(1 << 20):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise FetchError(f"{_redacted(url)} is larger than the {max_bytes} bytes expected")
+                out.write(chunk)
+    except urllib.error.HTTPError as exc:
+        partial.unlink(missing_ok=True)
+        raise FetchError(f"HTTP {exc.code} for {_redacted(url)}") from exc
+    except urllib.error.URLError as exc:
+        partial.unlink(missing_ok=True)
+        raise FetchError(f"{_redacted(url)} unreachable: {exc.reason}") from exc
+    except (OSError, FetchError):
+        partial.unlink(missing_ok=True)
+        raise
+    partial.replace(dest)
+    return written
+
+
+def _redacted(url: str) -> str:
+    """A URL without its query string: a presigned link's signature stays out of logs."""
+    return url.split("?", 1)[0]

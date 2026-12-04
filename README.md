@@ -13,7 +13,7 @@ Miners serve nothing. A submission is one weights file, with no code.
 
 ## How a round works
 
-- A round is one UTC day. Only the models submitted in a round compete in it.
+- A round is 24 hours, and every round opens at the same UTC time of day. Only the models submitted in a round compete in it.
 - Each hotkey submits one weights file per round, and each coldkey through one
   hotkey. Every submission pays a fee in Signet alpha, which is **burned** and
   never refunded.

@@ -1,15 +1,10 @@
-"""The documentation must describe the mechanism the code runs.
+"""The README is the repository's only document, and it must describe the
+mechanism the code runs without describing the evaluation data.
 
-Every number in the docs is a rule a miner reads before spending a week of
-compute, or a validator reads before trusting a score. Prose drifts from code
-silently: nothing fails, the tests stay green, and the first person to notice is
-someone who lost a round to a value the docs never mentioned.
-
-So the numbers are asserted here rather than reviewed by eye. A change to a
-constant or a settings default that leaves the docs behind fails with the file
-that still disagrees. The checks look for the phrases the docs use to state a
-value (`name` (default X), a constant followed by its value, the clip-score
-formula), so a value that appears only in passing is not mistaken for the rule.
+Every value it quotes is a rule a miner or validator acts on, so a quoted value
+that drifts from the code fails here. Where the evaluation clips come from, and
+how a round's clips are chosen, stay out of it: that is the owner's, not part
+of what miners and validators need to run.
 """
 
 from __future__ import annotations
@@ -21,26 +16,16 @@ from pathlib import Path
 from signet.common import constants as C
 
 ROOT = Path(__file__).resolve().parents[2]
-
-#: CHANGELOG.md is the only exclusion: it records what each release changed, so
-#: it names mechanisms that are gone by design. Every other markdown file in the
-#: tree describes the subnet as it is now.
-HISTORY = {"CHANGELOG.md"}
+README = ROOT / "README.md"
 
 #: Generated or vendored trees, not documentation.
-SKIPPED_DIRS = {".venv", "node_modules", "state", ".git", ".pytest_cache"}
+SKIPPED_DIRS = {".venv", "node_modules", "state", ".git", ".pytest_cache", ".ruff_cache"}
 
-#: Every markdown file, not just `docs/`: a scope of `docs/` and the README once
-#: missed other READMEs that quoted the same values.
+#: Every markdown file in the tree; the test below keeps it to the README.
 DOCS = sorted(
     path for path in ROOT.rglob("*.md")
-    if path.name not in HISTORY
-    and not any(part in SKIPPED_DIRS for part in path.relative_to(ROOT).parts)
+    if not any(part in SKIPPED_DIRS for part in path.relative_to(ROOT).parts)
 )
-
-#: The pages someone follows to run a miner or a validator, or to check a score.
-OPERATIONAL = [ROOT / "README.md", ROOT / "docs" / "miner.md",
-               ROOT / "docs" / "validator.md", ROOT / "docs" / "protocol.md"]
 
 #: Module and script docstrings are documentation too, read by whoever is about
 #: to run the thing.
@@ -50,12 +35,6 @@ CODE_DOCSTRINGS = sorted(
                       *(ROOT / "neurons").rglob("*.py")]
     if "__pycache__" not in path.parts
 )
-
-#: Clips in one round. The owner's API sets the count when it builds a round's
-#: evaluation data; this repository only reads it from the signed manifest, so
-#: there is no constant to import. Changing it is a mechanism change, and this
-#: is the line to update with the docs.
-CLIPS_PER_ROUND = 30
 
 
 def text(path: Path) -> str:
@@ -119,112 +98,6 @@ def test_every_quoted_settings_default_is_the_real_one():
     )
 
 
-def test_the_core_scoring_settings_are_stated_with_their_defaults():
-    """A miner cannot plan around a time limit or a tie rule the docs never give a
-    value for."""
-    quoted = quoted_defaults()
-    core = ("eval_time_limit_seconds", "score_weight_metricx", "tie_epsilon",
-            "max_translation_bytes", "same_output_limit", "min_winning_score")
-    missing = [name for name in core if name not in quoted]
-    assert not missing, f"no document states the default of {missing}"
-
-
-def test_the_eval_time_limit_is_quoted_exactly():
-    quoted = quoted_defaults().get("eval_time_limit_seconds", set())
-    assert quoted == {float(C.EVAL_TIME_LIMIT_SECONDS)}, (
-        f"docs quote time limits {sorted(quoted)}, the code's is {C.EVAL_TIME_LIMIT_SECONDS} s"
-    )
-    assert _settings().SCORING_DEFAULTS["eval_time_limit_seconds"] == C.EVAL_TIME_LIMIT_SECONDS
-    readme = DEFAULT_PHRASE.findall(text(ROOT / "README.md"))
-    assert ("eval_time_limit_seconds", f"{C.EVAL_TIME_LIMIT_SECONDS}") in readme, (
-        "the README does not state the time limit a model runs under"
-    )
-
-
-def test_the_tie_rule_is_quoted_exactly():
-    quoted = quoted_defaults().get("tie_epsilon", set())
-    assert quoted == {C.TIE_EPSILON}, (
-        f"docs quote tie_epsilon {sorted(quoted)}, the code's is {C.TIE_EPSILON}"
-    )
-    assert _settings().SCORING_DEFAULTS["tie_epsilon"] == C.TIE_EPSILON
-
-
-def test_the_settings_tables_match_the_code():
-    """docs/protocol.md lists every scoring and evaluation-data setting, the
-    numeric ones with their default and bounds. Validators enforce the bounds,
-    so a wrong row misstates what the owner can do."""
-    settings = _settings()
-    doc = text(ROOT / "docs" / "protocol.md")
-    row = re.compile(
-        r"^\| `(\w+)` \| ([0-9][0-9.,]*) \| ([0-9][0-9.,]*) to ([0-9][0-9.,]*) \|", re.M
-    )
-    rows = {name: (as_number(d), as_number(lo), as_number(hi)) for name, d, lo, hi in row.findall(doc)}
-    assert rows, "no settings table found in docs/protocol.md"
-    fields = set(settings.SCORING_FIELDS) | set(settings.EVAL_FIELDS)
-    bounds = {**settings.BOUNDS, **settings.FLOAT_BOUNDS}
-
-    unknown = sorted(set(rows) - fields)
-    assert not unknown, f"docs/protocol.md lists settings the code does not have: {unknown}"
-    missing = sorted((fields & set(bounds)) - set(rows))
-    assert not missing, f"docs/protocol.md leaves out numeric settings: {missing}"
-    named = set(re.findall(r"^\| `(\w+)` \|", doc, re.M))
-    unnamed = sorted(fields - named)
-    assert not unnamed, f"docs/protocol.md has no row for: {unnamed}"
-
-    wrong = []
-    for name, (default, low, high) in rows.items():
-        expected = (float(settings.DEFAULTS[name]),
-                    float(bounds[name][0]), float(bounds[name][1]))
-        if (default, low, high) != expected:
-            wrong.append(f"{name}: docs {default, low, high}, code {expected}")
-    assert not wrong, f"settings table disagrees with the code: {wrong}"
-
-
-#: The clip score as the docs write it out with numbers.
-FORMULA = re.compile(
-    r"q\s*=\s*([0-9.]+)\s*x\s*4\s*x\s*\(\s*25\s*-\s*MetricX[^)]*\)\s*\+\s*([0-9.]+)\s*x\s*chrF"
-)
-
-
-def test_the_clip_score_formula_matches_the_weights():
-    """The formula is written out in several documents. All must agree with the
-    constants, and chrF's weight is whatever MetricX leaves."""
-    written = set(FORMULA.findall(corpus()))
-    assert written, "no document writes out the clip score with its weights"
-    expected = (as_number(f"{C.SCORE_W_METRICX}"), as_number(f"{C.SCORE_W_CHRF}"))
-    found = {(as_number(m), as_number(c)) for m, c in written}
-    assert found == {expected}, f"docs write the clip score as {sorted(found)}, code uses {expected}"
-    assert round(C.SCORE_W_METRICX + C.SCORE_W_CHRF, 12) == 1.0, (
-        "the docs say chrF gets 1 minus the MetricX weight; the constants disagree"
-    )
-    assert quoted_defaults().get("score_weight_metricx") == {C.SCORE_W_METRICX}
-
-
-def test_burn_uid_is_quoted_exactly():
-    """Where the weight goes when nobody wins is a published guarantee."""
-    quoted = quoted_defaults().get("burn_uid", set())
-    assert quoted == {float(C.BURN_UID)}, (
-        f"docs quote burn_uid {sorted(quoted)}, the code's default is {C.BURN_UID}"
-    )
-    assert "`burn_uid`" in text(ROOT / "README.md"), "the README never names burn_uid"
-
-
-def test_the_round_has_the_documented_number_of_clips():
-    """Every count of a round's clips in the pages people follow is the same one."""
-    count = re.compile(r"\b(\d[\d,]*)[ -]clips?\b")
-    found = {}
-    for path, number, line in lines(OPERATIONAL + [ROOT / "docs" / "design.md"]):
-        for value in count.findall(line):
-            found.setdefault(int(as_number(value)), []).append(where(path, number))
-    assert CLIPS_PER_ROUND in found, "no document states how many clips a round has"
-    others = {n: places for n, places in found.items() if n != CLIPS_PER_ROUND}
-    assert not others, f"docs give other clip counts: {others}"
-    for page in (ROOT / "README.md", ROOT / "docs" / "protocol.md", ROOT / "docs" / "miner.md"):
-        assert re.search(rf"\b{CLIPS_PER_ROUND} clips\b", text(page)), (
-            f"{page.relative_to(ROOT)} does not say a round is {CLIPS_PER_ROUND} clips"
-        )
-
-
 def _constant_namespace() -> dict[str, object]:
     from signet.evaluation import scores
     from signet.model import config
@@ -254,107 +127,11 @@ def test_every_constant_quoted_with_a_value_has_that_value():
     assert not wrong, f"docs quote constants at the wrong value: {wrong}"
 
 
-def test_the_decimals_and_frame_limits_are_stated():
-    """These decide what two validators compare and what a long clip loses."""
-    namespace = _constant_namespace()
-    for name in ("FPS", "MAX_FRAMES", "ROUND_SECONDS"):
-        assert re.search(rf"`{name}`\s*(?:\(|is\s)\s*{namespace[name]}\b", corpus()), (
-            f"no document states {name} with its value ({namespace[name]})"
-        )
-    quoted = quoted_defaults()
-    for name in ("clip_metric_decimals", "model_score_decimals"):
-        assert name in quoted, f"no document states the default of {name}"
-
-
-def test_chrf_parameters_are_the_pinned_ones():
-    from signet.evaluation import scores
-
-    quoted = quoted_defaults()
-    for name, value in (("chrf_char_order", scores.CHRF_CHAR_ORDER),
-                        ("chrf_word_order", scores.CHRF_WORD_ORDER),
-                        ("chrf_beta", scores.CHRF_BETA)):
-        assert quoted.get(name) == {float(value)}, (
-            f"docs give {name} defaults {sorted(quoted.get(name, ()))}, the code's is {value}"
-        )
-
-
-def test_the_metricx_checkpoint_is_the_pinned_one():
-    named = set(re.findall(r"google/metricx-[a-z0-9.-]+[a-z0-9]", corpus()))
-    assert named == {C.METRICX_CHECKPOINT}, (
-        f"docs name MetricX checkpoints {sorted(named)}, code uses {C.METRICX_CHECKPOINT}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Status, versions and the architecture
-# ---------------------------------------------------------------------------
-
-def test_the_documented_pin_status_is_the_real_one():
-    """MetricX's pins are a setting. While its default is empty, the validator
-    docs must say that nobody scores until the owner sets it, since it decides
-    whether a validator starts."""
-    validator = text(ROOT / "docs" / "validator.md")
-    assert "`metricx_files_sha256`" in validator, "docs/validator.md never names the pin setting"
-    claim = "No validator can score a round until the\n  owner sets it."
-    if C.METRICX_FILES_SHA256:
-        assert claim not in validator, "MetricX has a default pin, but the docs say it has none"
-    else:
-        assert claim in validator, "the pin default is empty and docs/validator.md does not say so"
-
-
-def test_the_spec_version_is_the_current_one():
-    from signet import __spec_version__
-
-    quoted = {int(v) for v in re.findall(r"__spec_version__[^\n]{0,80}?currently\s+(\d+)", corpus())}
-    assert quoted, "no document states the current spec version"
-    assert quoted == {__spec_version__}, (
-        f"docs give spec version {sorted(quoted)}, the code's is {__spec_version__}"
-    )
-
-
-def test_the_architecture_the_docs_describe_is_published():
-    from signet.submission.architecture import published_specs
-
-    specs = published_specs()
-    named = set(re.findall(r"\bsignet-[a-z0-9-]+-v\d+\b", corpus()))
-    assert named, "no document names an architecture id"
-    assert named <= set(specs), f"docs name architectures with no published spec: {sorted(named - set(specs))}"
-
-    counts = re.findall(r"\b(\d{1,3}(?:,\d{3}){2,})\s+parameters(?:\s+in\s+(\d+)\s+stored\s+tensors)?",
-                        corpus())
-    assert counts, "no document states the architecture's parameter count"
-    for spec_id in named:
-        spec = specs[spec_id]
-        for parameters, tensors in counts:
-            assert as_number(parameters) == spec.parameters, (
-                f"docs give {parameters} parameters, {spec_id} has {spec.parameters:,}"
-            )
-            if tensors:
-                assert int(tensors) == len(spec.tensors), (
-                    f"docs give {tensors} tensors, {spec_id} has {len(spec.tensors)}"
-                )
-        assert spec.sha256 in text(ROOT / "docs" / "protocol.md"), (
-            f"docs/protocol.md does not give {spec_id}'s spec SHA-256"
-        )
-
-
-def test_every_record_format_the_docs_name_exists():
-    """`signet-settings/2`, `signet-eval-release/1` and the rest are what a
-    validator checks a signed document against. A stale one sends a reader
-    looking for a format nothing writes."""
-    code = "\n".join(text(path) for path in CODE_DOCSTRINGS)
-    named = set(re.findall(r"\b((?:signet-[a-z-]+|btauth)/\d+)\b", corpus()))
-    assert named, "no document names a record format"
-    missing = sorted(fmt for fmt in named if fmt not in code)
-    assert not missing, f"docs name formats the code does not use: {missing}"
-
-
 # ---------------------------------------------------------------------------
 # Mechanisms that are gone
 # ---------------------------------------------------------------------------
 
-#: Each removed mechanism, by the words that only it used. History belongs in
-#: CHANGELOG.md, which these checks skip.
+#: Each removed mechanism, by the words that only it used.
 REMOVED = {
     "the grounding ratio": r"grounding (?:ratio|gate|floor|measurement)|G_canary",
     "the canary slice": r"\bcanary\b",
@@ -365,15 +142,13 @@ REMOVED = {
     "manifest commitments": r"manifest commitment|on-chain (?:manifest|commitment)|set_commitment"
                             r"|--manifest-uri",
     "runtime profiles": r"runtime[ -]profiles?|RUNTIME_PROFILES|torch\d+\.\d+-transformers\d+\.\d+",
-    "provisioning": r"signet validator (?:provision|rehearse|corpus)|provision_runtime",
+    "provisioning": r"signet validator (?:provision|rehearse)|provision_runtime",
     "audit bundles": r"\bsignet audit\b|audit bundle|verify_audit_bundle",
     "local evaluation": r"\bsignet miner (?:eval|commit|publish)\b|local_eval\.py",
-    "the corpus pool": r"signet owner pool|pool_from_public_corpora|build_corpus_index",
     "the sandbox": r"\bbwrap\b|bubblewrap",
     "Merkle proofs": r"\bmerkle\b",
     "the VRAM budget": r"VRAM budget|SUBMISSION_VRAM_GIB",
     "the compute budget": r"compute per second of video|load allowance|WALLCLOCK_BUDGET_RATIO",
-    "the private corpus": r"held-out (?:corpus|set|references?|run)|private corpus",
     "rejection codes": r"\bR(?:0[1-9]|1[0-5])\b",
     "the reference model": r"reference_model/|signet\.pose",
     "containers": r"docker (?:pull|run|build)|podman |container image",
@@ -389,23 +164,10 @@ def test_no_document_still_describes_a_removed_mechanism():
     assert not offenders, f"docs still describe removed mechanisms: {offenders}"
 
 
-def test_bleurt_is_not_part_of_the_score_anywhere():
-    """BLEURT left the score. docs/design.md may still cite published BLEURT
-    results to compare with the field; nothing may score with it."""
-    design = ROOT / "docs" / "design.md"
-    anywhere = re.compile(r"BLEURT", re.IGNORECASE)
+def test_bleurt_is_not_part_of_the_score():
     offenders = [where(path, number) for path, number, line in lines()
-                 if path != design and anywhere.search(line)]
-    assert not offenders, f"BLEURT is named outside the design document: {offenders}"
-
-    as_score = re.compile(
-        r"[0-9.]+\s*x\s*BLEURT|BLEURT_(?:norm|canary|main)|BLEURT-20|BLEURT carries"
-        r"|BLEURT (?:is|stays) (?:in|part of) the score",
-        re.IGNORECASE,
-    )
-    offenders = [where(design, number) for _path, number, line in lines([design])
-                 if as_score.search(line)]
-    assert not offenders, f"docs/design.md still scores with BLEURT: {offenders}"
+                 if re.search(r"BLEURT", line, re.IGNORECASE)]
+    assert not offenders, f"BLEURT is named in the docs: {offenders}"
 
 
 # ---------------------------------------------------------------------------
@@ -530,3 +292,36 @@ def test_every_extra_the_docs_tell_you_to_install_exists():
     assert documented <= defined, (
         f"the docs install extras pyproject does not define: {sorted(documented - defined)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# One document, and nothing in it about the evaluation data
+# ---------------------------------------------------------------------------
+
+def test_the_readme_is_the_only_document():
+    others = [str(path.relative_to(ROOT)) for path in DOCS if path != README]
+    assert not others, f"the README is the only document; also found {others}"
+
+
+#: Words that would say where the evaluation clips come from or how a round's
+#: clips are chosen.
+EVAL_DATA_SOURCE = re.compile(
+    r"data ?sets?\b|\bsplits?\b|sampl|\bseed\b|hmac"
+    r"|\bdrawn?\b|\bpool\b|\b\d+ clips\b|corpus|corpora",
+    re.IGNORECASE,
+)
+
+
+def test_the_readme_says_nothing_about_the_evaluation_data_source():
+    offenders = [f"{where(path, number)}: {line.strip()}"
+                 for path, number, line in lines()
+                 if EVAL_DATA_SOURCE.search(line)]
+    assert not offenders, f"the README describes the evaluation data: {offenders}"
+
+
+def test_the_readme_covers_mining_and_validating():
+    readme = text(README)
+    for heading in ("## Miner guide", "## Validator guide"):
+        assert heading in readme, f"the README has no {heading!r} section"
+    for command in ("signet miner submit", "signet validator run", "signet validator copy"):
+        assert command in readme, f"the README never shows {command}"

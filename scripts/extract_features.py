@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn videos into the architecture's input features, for training.
 
-    signet miner features --videos ./clips --out ./features --workers 8
+    signet miner features --videos ./videos --out ./features --workers 8
     signet miner features --list videos.txt --out ./features
 
 Runs exactly what validators run on a round's clips (signet.features): the same

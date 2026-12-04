@@ -39,9 +39,9 @@ jobs:
       - name: Tests
         run: pytest tests -q
 
-      # Documentation is not decoration here: a value quoted in prose that no
-      # longer matches the code is a miner or validator reading the wrong rules.
-      - name: Docs match the code
+      # The README is the only document: what it quotes must match the code,
+      # and it must not describe where the evaluation data comes from.
+      - name: README matches the code
         run: pytest tests/unit/test_docs_consistency.py -q
 
   # The architecture, the feature pipeline and scoring, on the CPU build of the

@@ -10,7 +10,7 @@ the API hotkey's signature over it, and sets the same weights a scoring
 validator sets for that round: the winner gets 1 - burn_rate and the round's
 burn UID the rest, and nothing is set unless that UID is the subnet owner's on
 chain (checked here, not by the API). Needs only the base install
-and a validator permit. See signet.evaldata.decision and docs/validator.md.
+and a validator permit or a whitelist entry. See signet.evaldata.decision.
 """
 
 from __future__ import annotations

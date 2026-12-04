@@ -490,6 +490,25 @@ class TestRound:
         with pytest.raises(R.EvaluationError, match="not synced"):
             world.evaluate()
 
+    def test_the_gpu_is_released_after_every_round_scored_or_failed(self, world, monkeypatch):
+        released = []
+        monkeypatch.setattr(R, "release_gpu_memory", lambda: released.append(True))
+        world.add("a", 1, [paraphrase(i, 5) for i in range(6)])
+        world.evaluate()
+        assert released == [True]
+
+        def broken(policy):
+            raise MetricXError("not pinned")
+
+        with pytest.raises(R.EvaluationError, match="not pinned"):
+            R.evaluate_round(world.files, metricx_loader=broken,
+                             runtime_loader=world.runtime_loader(FakeClock()),
+                             specs={ARCH: world.spec})
+        assert released == [True, True], "a round that failed midway releases too"
+
+    def test_releasing_without_a_gpu_is_harmless(self):
+        R.release_gpu_memory()
+
     def test_a_void_round_has_no_winner(self, world):
         world.files.update(void=True)
         result = world.evaluate()

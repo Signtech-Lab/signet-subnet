@@ -32,7 +32,7 @@ from signet.submission.payment import (
     find_fee_burn,
     normalize_event,
 )
-from signet.submission.rounds import round_at, round_by_id
+from signet.submission.rounds import genesis_start, parse_genesis, round_at, round_by_id
 from signet.submission.safetensors import (
     DTYPE_SIZES,
     MAX_HEADER_BYTES,
@@ -423,7 +423,7 @@ class TestSettings:
 class TestRounds:
     GENESIS = date(2027, 1, 1)
 
-    def test_round_one_is_the_genesis_day(self):
+    def test_a_date_genesis_opens_round_one_at_midnight_utc(self):
         first = round_by_id(self.GENESIS, 1)
         assert first.opens_at == datetime(2027, 1, 1, tzinfo=timezone.utc)
         assert first.closes_at - first.opens_at == timedelta(days=1)
@@ -439,6 +439,42 @@ class TestRounds:
     def test_a_naive_time_is_refused(self):
         with pytest.raises(ValueError):
             round_at(self.GENESIS, datetime(2027, 1, 2))
+
+    def test_a_genesis_can_be_any_minute_and_every_round_keeps_its_time_of_day(self):
+        genesis = datetime(2027, 1, 1, 14, 30, tzinfo=timezone.utc)
+        assert round_by_id(genesis, 1).opens_at == genesis
+        third = round_by_id(genesis, 3)
+        assert (third.opens_at, third.closes_at) == (datetime(2027, 1, 3, 14, 30, tzinfo=timezone.utc),
+                                                     datetime(2027, 1, 4, 14, 30, tzinfo=timezone.utc))
+        assert round_at(genesis, genesis - timedelta(microseconds=1)) is None
+        assert round_at(genesis, genesis).id == 1
+        assert round_at(genesis, datetime(2027, 1, 3, 14, 29, tzinfo=timezone.utc)).id == 2
+        assert round_at(genesis, datetime(2027, 1, 3, 14, 30, tzinfo=timezone.utc)).id == 3
+
+    def test_a_genesis_in_another_timezone_is_the_same_instant(self):
+        here = datetime(2027, 1, 1, 23, 0, tzinfo=timezone(timedelta(hours=9)))
+        assert genesis_start(here) == datetime(2027, 1, 1, 14, 0, tzinfo=timezone.utc)
+        assert round_by_id(here, 2).opens_at == datetime(2027, 1, 2, 14, 0, tzinfo=timezone.utc)
+
+    def test_a_bare_date_is_midnight_utc(self):
+        assert genesis_start(self.GENESIS) == datetime(2027, 1, 1, tzinfo=timezone.utc)
+        assert parse_genesis("2027-01-01") == datetime(2027, 1, 1, tzinfo=timezone.utc)
+
+    @pytest.mark.parametrize("text", ["2027-01-01T14:30Z", "2027-01-01T14:30:00Z",
+                                      "2027-01-01T14:30:00+00:00", "2027-01-01T23:30:00+09:00",
+                                      "2027-01-01 14:30", " 2027-01-01T14:30Z "])
+    def test_a_genesis_is_read_from_text(self, text):
+        assert parse_genesis(text) == datetime(2027, 1, 1, 14, 30, tzinfo=timezone.utc)
+
+    @pytest.mark.parametrize("text", ["2027-01-01T14:30:05Z", "2027-01-01T14:30:00.5Z",
+                                      "tomorrow", "2027-13-01", ""])
+    def test_a_genesis_off_the_minute_or_unreadable_is_refused(self, text):
+        with pytest.raises(ValueError):
+            parse_genesis(text)
+
+    def test_a_naive_genesis_datetime_is_refused(self):
+        with pytest.raises(ValueError):
+            round_by_id(datetime(2027, 1, 1, 14, 0), 1)
 
 
 # ---------------------------------------------------------------------------

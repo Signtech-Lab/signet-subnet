@@ -7,8 +7,8 @@ prepared, with the version the API froze and signed for that round.
 
 What is not a setting, and why:
 
-* ``ROUND_SECONDS``: rounds are UTC calendar days numbered from the genesis
-  date, so a different length would renumber every round.
+* ``ROUND_SECONDS``: rounds are 24 hours numbered from the genesis, so a
+  different length would renumber every round.
 * ``FEATURE_FILES_SHA256``: the feature extractors are part of the
   architecture. Their source files are pinned in ``signet.features.assets``;
   other pins would only make every validator refuse to extract.

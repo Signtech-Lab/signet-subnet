@@ -102,7 +102,9 @@ def setup(directory: Path, *, download=None) -> dict[str, str]:
         from signet.common.http import download
     directory.mkdir(parents=True, exist_ok=True)
     written: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix="signet-extractors-") as tmp:
+    # Inside the destination, not the system temp dir: a rename cannot cross
+    # filesystems, and in containers /tmp is often a separate mount.
+    with tempfile.TemporaryDirectory(prefix=".signet-extractors-", dir=directory) as tmp:
         for source in SOURCES:
             target = directory / source.name
             fetched = Path(tmp) / Path(source.url).name

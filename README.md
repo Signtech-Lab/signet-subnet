@@ -113,16 +113,22 @@ can copy weights instead (below).
 ```bash
 sudo apt install python3.12 python3.12-venv libegl1 libgles2 libgl1
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[validator]" -c constraints.txt
+pip install -r requirements-validator.lock
+pip install -e . --no-deps
 signet validator metricx --dest ./state/metricx
 signet validator extractors --dest ./state/extractors
 signet validator run --netuid <n> --api-hotkey <API SS58> \
     --wallet.name <coldkey> --wallet.hotkey <hotkey>
 ```
 
-Use Python 3.12 and keep the install as pinned: anything else can change a
-score. Run the validator under a process supervisor; `signet validator run
---help` lists its options.
+Use Python 3.12 and install exactly the lock file: anything else can change a
+score. Run the validator under a process supervisor (in a container without
+systemd, `tmux` or `pm2`); `signet validator run --help` lists its options.
+
+Rented GPU images often ship an `/etc/pip.conf` that pins the image's own
+torch for every install, a virtual environment's included, and the install
+then fails to resolve. Run the two `pip install` lines with
+`PIP_CONFIG_FILE=/dev/null` in front.
 
 The validator refuses to start when its scores could differ from the
 network's, for example when its MetricX files do not match the owner's pins.

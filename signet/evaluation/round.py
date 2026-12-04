@@ -486,11 +486,14 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
     clips, references = load_clips(files)
     log.info("round %s: %d model(s), %d clip(s)", files.round_id, len(entries), len(clips))
 
-    check_weights(files, entries, specs=published_specs() if specs is None else specs,
-                  history=history, max_abs_weight=policy.max_abs_weight)
-    outputs = run_models(files, entries, clips, runtime_loader=runtime_loader,
-                         policy=policy, clock=clock, heartbeat=heartbeat)
-    score_outputs(entries, outputs, references, metricx_loader, policy)
+    try:
+        check_weights(files, entries, specs=published_specs() if specs is None else specs,
+                      history=history, max_abs_weight=policy.max_abs_weight)
+        outputs = run_models(files, entries, clips, runtime_loader=runtime_loader,
+                             policy=policy, clock=clock, heartbeat=heartbeat)
+        score_outputs(entries, outputs, references, metricx_loader, policy)
+    finally:
+        release_gpu_memory()
 
     best = winner.pick_winner([winner.Candidate(e.hotkey, e.completed_at, e.score)
                                for e in entries if e.valid and e.score is not None],
@@ -501,6 +504,28 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
                          burn_rate=policy.burn_rate, burn_uid=policy.burn_uid)
     log.info("round %s: winner %s", files.round_id, result.winner or "none (all to the burn)")
     return result
+
+
+def release_gpu_memory() -> None:
+    """Hand the GPU memory a round used back to the driver.
+
+    PyTorch keeps the memory of freed tensors reserved for its own reuse. A
+    validator runs for days and scores for minutes a day, so without this the
+    round's MetricX (about 25 GB) and features stay held by the process between
+    rounds, out of reach of anything else on the GPU. Only the CUDA context
+    remains. Without torch, or before CUDA was ever used, there is nothing to do.
+    """
+    import gc
+
+    gc.collect()                      # a model in a reference cycle frees only now
+    try:
+        import torch
+    except ImportError:
+        return
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
+        torch.cuda.empty_cache()
+        log.info("GPU memory released: %.1f GiB still reserved",
+                 torch.cuda.memory_reserved() / (1 << 30))
 
 
 def _warm(path: Path) -> None:

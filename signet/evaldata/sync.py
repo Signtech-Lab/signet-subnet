@@ -32,7 +32,7 @@ Layout, under ``<state>/rounds/<round>/``:
     models/<hotkey>.safetensors  each model, verified
     bundle.tar                   the bundle, verified
     release.json                 the signed release record
-    eval/manifest.json           the clips' order, ids and English
+    eval/manifest.json           the clips' order, hashes and English
     eval/clips/0000.mp4 ...      the clips, verified again as written
     status.json                  what is done, or that the round is void
 """
@@ -271,8 +271,7 @@ def fetch_bundle(api: ValidatorApi, files: RoundFiles, *, commitments: Commitmen
     download(answer["url"], bundle, max_bytes=record["bundle_bytes"])
     try:
         manifest = verify_bundle(bundle, commitment=record["commitment"], round_id=files.round_id,
-                                 dataset=record["dataset"], sample_count=record["sample_count"],
-                                 pool_sha256=record["pool_sha256"],
+                                 clip_count=record["clip_count"],
                                  bundle_sha256=record["bundle_sha256"])
     except EvalFormatError:
         bundle.unlink(missing_ok=True)
@@ -281,8 +280,8 @@ def fetch_bundle(api: ValidatorApi, files: RoundFiles, *, commitments: Commitmen
     _write_json(files.dir / "release.json", {
         "release": record, "signature": answer["signature"], "signer": signer,
         "commitment_seen": seen})
-    log.info("round %s: %s clips of %s verified%s", files.round_id, manifest.sample_count,
-             manifest.dataset, "" if seen else " (no commitment was seen during the round)")
+    log.info("round %s: %s clips verified%s", files.round_id, manifest.clip_count,
+             "" if seen else " (no commitment was seen during the round)")
     return manifest
 
 

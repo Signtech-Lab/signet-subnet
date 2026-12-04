@@ -58,8 +58,8 @@ def distractors(references: Sequence[str], k: int) -> list[list[int]]:
 
     The next ``k`` clips in the round's order (wrapping around) whose reference
     differs, case-insensitively, from this clip's and from each other's. Fewer
-    when the round has fewer distinct references. The round's order is the
-    owner's secret draw, so no miner chooses its distractors.
+    when the round has fewer distinct references. The round's order is fixed
+    by the owner before any model exists, so no miner chooses its distractors.
     """
     keys = [r.casefold() for r in references]
     n = len(keys)

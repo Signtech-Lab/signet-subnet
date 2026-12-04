@@ -9,7 +9,7 @@ version: "0.2.0"
 miner:
   # To check and submit a weights file. Training is your own business and is not
   # bounded here; in practice it wants a CUDA GPU, and extracting features for
-  # a public corpus wants many CPU cores (MediaPipe runs on the CPU).
+  # many training videos wants many CPU cores (MediaPipe runs on the CPU).
   cpu:
     min_cores: 2
   ram:

@@ -1,38 +1,26 @@
 """The submission fee, and how a payment is proven from chain events.
 
-The fee is Signet alpha that ends up **owned by the owner's fee coldkey, staked
-on the owner's fee hotkey**. Only one call changes who owns stake:
-``SubtensorModule.transfer_stake``. Moving stake to the fee hotkey
-(``move_stake``) or staking to it (``add_stake``) leaves the miner owning it and
-free to take it back, so neither is a payment, and a verifier that accepted
-either would be accepting a deposit the miner can withdraw.
+The fee is Signet alpha **burned** by the coldkey that owns the mining hotkey.
+Nobody receives it: the owner gains nothing from a submission, and no account
+has to stay open to collect fees. The miner's CLI submits one call, signed by
+that coldkey:
 
-So the miner's CLI submits one atomic batch, signed by the coldkey that owns the
-mining hotkey:
-
-    Utility.batch_all([
-        move_stake(origin_hotkey=<where the miner's alpha is>, destination_hotkey=FEE_HOTKEY,
-                   origin_netuid=N, destination_netuid=N, alpha_amount=FEE),
-        transfer_stake(destination_coldkey=FEE_COLDKEY, hotkey=FEE_HOTKEY,
-                       origin_netuid=N, destination_netuid=N, alpha_amount=FEE),
-    ])
+    SubtensorModule.burn_alpha(hotkey=<a hotkey the coldkey has alpha staked on>,
+                               amount=FEE, netuid=N)
 
 and the API proves the payment from that extrinsic's events alone, so it does
-not matter how the call was wrapped (batch, proxy, multisig). Verified against
-real finney extrinsics, a same-subnet ``transfer_stake`` emits, in order:
+not matter how the call was wrapped (batch, proxy, multisig). ``burn_alpha``
+emits (finney runtime metadata, spec 498):
 
-    StakeRemoved(origin_coldkey, hotkey, tao, alpha, netuid, fee)
-    StakeAdded(destination_coldkey, hotkey, tao, alpha, netuid, fee)
-    StakeTransferred(origin_coldkey, destination_coldkey, hotkey,
-                     origin_netuid, destination_netuid, tao)
+    AlphaBurned(coldkey, hotkey, amount, subnet_id)
 
-The last field of ``StakeTransferred`` is the **TAO value**, not alpha. The
-alpha received is read from the ``StakeAdded`` just before it. A same-subnet
-transfer and a same-subnet move are not swapped through the pool, so the alpha
-removed equals the alpha added exactly (checked on finney for both calls).
+"Alpha have been burned without reducing AlphaOut": the alpha leaves the
+coldkey's stake for good. ``recycle_alpha`` (``AlphaRecycled``) returns alpha to
+the subnet's issuance instead, so it is not accepted as a burn, and neither is
+moving or transferring stake.
 
 Events only exist for calls that succeeded, and a failed ``batch_all`` reverts
-everything, so a matching event is proof the transfer happened.
+everything, so a matching event is proof the burn happened.
 """
 
 from __future__ import annotations
@@ -86,13 +74,12 @@ class PaymentRef:
 
 
 @dataclass(frozen=True)
-class FeeTransfer:
-    """What one extrinsic paid to the fee account."""
+class FeeBurn:
+    """What one extrinsic burned on the subnet."""
 
     payer_coldkey: str
     alpha_rao: int
-    tao_rao: int
-    transfers: int
+    burns: int
 
 
 @dataclass(frozen=True)
@@ -146,18 +133,11 @@ def _int(value: object) -> int:
     raise PaymentError("bad_event", f"cannot read {value!r} as an amount")
 
 
-def find_fee_transfer(
-    events: Iterable[object],
-    extrinsic_index: int,
-    *,
-    netuid: int,
-    fee_hotkey: str,
-    fee_coldkey: str,
-) -> FeeTransfer:
-    """Total alpha one extrinsic transferred to the fee account on ``netuid``.
+def find_fee_burn(events: Iterable[object], extrinsic_index: int, *, netuid: int) -> FeeBurn:
+    """Total alpha one extrinsic burned on ``netuid``.
 
-    Raises PaymentError when the extrinsic failed, or moved nothing to the fee
-    account, or when its transfers came from more than one coldkey.
+    Raises PaymentError when the extrinsic failed, or burned nothing on the
+    subnet, or when its burns came from more than one coldkey.
     """
     mine = [e for e in map(normalize_event, events) if e.extrinsic_index == extrinsic_index]
     if not mine:
@@ -167,56 +147,34 @@ def find_fee_transfer(
         raise PaymentError("extrinsic_failed", "the payment extrinsic did not succeed")
 
     payers: set[str] = set()
-    alpha = tao = count = 0
-    last_added: Event | None = None
+    alpha = count = 0
     for event in mine:
-        if event.module != "SubtensorModule":
+        if event.module != "SubtensorModule" or event.name != "AlphaBurned":
             continue
-        if event.name == "StakeAdded":
-            last_added = event
+        if len(event.attributes) < 4:
+            raise PaymentError("bad_event", "AlphaBurned has fewer fields than expected")
+        coldkey, _hotkey, amount, subnet = event.attributes[:4]
+        if _int(subnet) != netuid:
             continue
-        if event.name != "StakeTransferred":
-            continue
-        if len(event.attributes) < 6:
-            raise PaymentError("bad_event", "StakeTransferred has fewer fields than expected")
-        origin_ck, dest_ck, hotkey, origin_net, dest_net, tao_value = event.attributes[:6]
-        if not (
-            str(dest_ck) == fee_coldkey and str(hotkey) == fee_hotkey
-            and _int(origin_net) == netuid and _int(dest_net) == netuid
-        ):
-            continue
-        added = last_added
-        if (
-            added is None or len(added.attributes) < 5
-            or str(added.attributes[0]) != fee_coldkey
-            or str(added.attributes[1]) != fee_hotkey
-            or _int(added.attributes[4]) != netuid
-        ):
-            raise PaymentError("bad_event", "a fee transfer has no matching StakeAdded before it")
-        payers.add(str(origin_ck))
-        alpha += _int(added.attributes[3])
-        tao += _int(tao_value)
+        payers.add(str(coldkey))
+        alpha += _int(amount)
         count += 1
-        last_added = None
 
     if not count:
-        raise PaymentError(
-            "no_fee_transfer",
-            f"the extrinsic transferred no stake to {fee_coldkey} on {fee_hotkey} in subnet {netuid}",
-        )
+        raise PaymentError("no_fee_burn", f"the extrinsic burned no alpha in subnet {netuid}")
     if len(payers) != 1:
-        raise PaymentError("mixed_payers", "the fee transfers in this extrinsic come from several coldkeys")
-    return FeeTransfer(payers.pop(), alpha, tao, count)
+        raise PaymentError("mixed_payers", "the burns in this extrinsic come from several coldkeys")
+    return FeeBurn(payers.pop(), alpha, count)
 
 
-def check_fee(transfer: FeeTransfer, *, payer_coldkey: str, fee_alpha_rao: int) -> None:
-    """The transfer came from the right coldkey and covers the fee."""
-    if transfer.payer_coldkey != payer_coldkey:
+def check_fee(burn: FeeBurn, *, payer_coldkey: str, fee_alpha_rao: int) -> None:
+    """The burn came from the right coldkey and covers the fee."""
+    if burn.payer_coldkey != payer_coldkey:
         raise PaymentError(
             "wrong_payer",
-            f"paid by {transfer.payer_coldkey}, but the hotkey belongs to {payer_coldkey}",
+            f"burned by {burn.payer_coldkey}, but the hotkey belongs to {payer_coldkey}",
         )
-    if transfer.alpha_rao < fee_alpha_rao:
+    if burn.alpha_rao < fee_alpha_rao:
         raise PaymentError(
-            "underpaid", f"paid {transfer.alpha_rao} rao of alpha, the fee is {fee_alpha_rao}"
+            "underpaid", f"burned {burn.alpha_rao} rao of alpha, the fee is {fee_alpha_rao}"
         )

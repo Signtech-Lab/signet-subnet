@@ -21,7 +21,7 @@ from signet.submission.architecture import spec_from_layout
 from signet.submission.client import ApiClient, ApiError
 from signet.submission.payment import PaymentRef
 from signet.submission.safetensors import read_layout
-from tests.unit.test_submission import FEE_CK, FEE_HK, safetensors_bytes, settings_doc
+from tests.unit.test_submission import safetensors_bytes, settings_doc
 
 HOTKEY, COLDKEY, API_HOTKEY = "5MinerHot", "5MinerCold", "5ApiHot"
 NOW = datetime(2027, 1, 5, 12, 0, tzinfo=timezone.utc)
@@ -34,7 +34,7 @@ def iso(moment: datetime) -> str:
 class FakeApi:
     def __init__(self, spec, *, closes_at=NOW + timedelta(hours=12), **settings):
         self.spec = spec
-        self.settings = settings_doc(fee_hotkey=FEE_HK, fee_coldkey=FEE_CK, **settings)
+        self.settings = settings_doc(**settings)
         self.closes_at = closes_at
         self.slot = None
         self.coldkey_used_by = None
@@ -47,7 +47,8 @@ class FakeApi:
     api_hotkey = API_HOTKEY
 
     def info(self):
-        return {"api_hotkey": API_HOTKEY, "netuid": 93, "network": "test"}
+        return {"api_hotkey": API_HOTKEY, "netuid": 93,
+                "network": getattr(self, "info_network", "test")}
 
     def round_current(self):
         return {"round_id": 5, "opens_at": iso(self.closes_at - timedelta(days=1)),
@@ -61,8 +62,7 @@ class FakeApi:
         return {
             "round_id": 5, "hotkey": HOTKEY, "coldkey": COLDKEY, "registered": self.registered,
             "submission": self.slot, "coldkey_used_by": self.coldkey_used_by,
-            "fee": {"alpha_rao": self.settings["fee_alpha_rao"], "fee_hotkey": FEE_HK,
-                    "fee_coldkey": FEE_CK, "settings_version": 1},
+            "fee": {"alpha_rao": self.settings["fee_alpha_rao"], "settings_version": 1},
             "fee_scheduled": self.fee_scheduled,
             "payment_max_age_seconds": self.settings["payment_max_age_seconds"],
         }
@@ -102,7 +102,7 @@ class FakeChain:
 
     def install(self, monkeypatch):
         monkeypatch.setattr(chain, "stake_alpha_rao", lambda st, **kw: self.stake)
-        monkeypatch.setattr(chain, "fee_payment_call", lambda st, **kw: ("call", kw))
+        monkeypatch.setattr(chain, "fee_burn_call", lambda **kw: ("call", kw))
 
         def submit(st, wallet, call):
             self.payments.append(call)
@@ -127,7 +127,7 @@ def env(tmp_path, monkeypatch):
         api=api, connect_chain=lambda network: object(),
         upload=lambda path, grant: uploads.append(grant.key),
         confirm=lambda question: True, say=said.append,
-        now=lambda: clock[0], sleep=lambda seconds: None,
+        now=lambda: clock[0], sleep=lambda seconds: None, network="test",
     )
     wallet = F.Wallet(hotkey=HOTKEY, coldkey=COLDKEY, signer=None, chain_wallet=None)
     return {"api": api, "chain": fake_chain, "deps": deps, "wallet": wallet,
@@ -150,12 +150,17 @@ class TestSubmit:
         kinds = [kind for kind, _ in env["api"].calls]
         assert kinds == ["upload", "complete"]
 
-    def test_the_fee_goes_to_the_fee_account_from_the_fee_hotkey_by_default(self, env):
+    def test_the_fee_is_burned_from_the_mining_hotkeys_stake_by_default(self, env):
         run(env)
         _, terms = env["chain"].payments[0]
-        assert terms["fee_hotkey"] == FEE_HK and terms["fee_coldkey"] == FEE_CK
-        assert terms["source_hotkey"] == FEE_HK
-        assert terms["alpha_rao"] == env["api"].settings["fee_alpha_rao"]
+        assert terms == {"netuid": 93, "hotkey": HOTKEY,
+                         "alpha_rao": env["api"].settings["fee_alpha_rao"]}
+        assert any("burned" in line for line in env["said"])
+
+    def test_stake_on_another_hotkey_can_pay(self, env):
+        run(env, source_hotkey="5OtherHot")
+        _, terms = env["chain"].payments[0]
+        assert terms["hotkey"] == "5OtherHot"
 
     def test_a_file_the_api_would_refuse_is_never_paid_for(self, env):
         env["weights"].write_bytes(safetensors_bytes({"other": ("F32", (3,))}))
@@ -206,8 +211,7 @@ class TestSubmit:
 
     def test_no_payment_inside_the_fee_change_window(self, env):
         soon = NOW + timedelta(minutes=5)
-        env["api"].fee_scheduled = [{"alpha_rao": 5_000_000_000, "fee_hotkey": FEE_HK,
-                                     "fee_coldkey": FEE_CK, "effective_from": iso(soon),
+        env["api"].fee_scheduled = [{"alpha_rao": 5_000_000_000, "effective_from": iso(soon),
                                      "settings_version": 2}]
         with pytest.raises(F.Refused, match="fee changes"):
             run(env)
@@ -215,8 +219,7 @@ class TestSubmit:
 
     def test_a_scheduled_change_far_off_does_not_block(self, env):
         later = NOW + timedelta(hours=2)
-        env["api"].fee_scheduled = [{"alpha_rao": 5_000_000_000, "fee_hotkey": FEE_HK,
-                                     "fee_coldkey": FEE_CK, "effective_from": iso(later),
+        env["api"].fee_scheduled = [{"alpha_rao": 5_000_000_000, "effective_from": iso(later),
                                      "settings_version": 2}]
         assert run(env)["status"] == P.ACCEPTED
 
@@ -242,6 +245,28 @@ class TestSubmit:
         assert len(env["chain"].payments) == 1, "the saved payment was reused"
         first, second = (req.payment for kind, req in env["api"].calls if kind == "upload")
         assert first == second
+
+    @pytest.mark.parametrize("code", ["payment_used", "wrong_payer", "underpaid"])
+    def test_a_payment_the_api_can_never_accept_is_not_offered_again(self, env, code):
+        env["api"].refuse_upload = [code]
+        with pytest.raises(F.Refused, match="cannot pay for a submission"):
+            run(env)
+        from signet.submission.state import unused_payments
+
+        assert unused_payments(COLDKEY, max_age_seconds=10**9, now=time.time()) == []
+        run(env)
+        assert len(env["chain"].payments) == 2, "the next run paid afresh"
+
+    def test_the_fee_is_paid_on_the_miners_network_not_the_apis(self, env):
+        seen = []
+        env["deps"].connect_chain = lambda network: seen.append(network) or object()
+        env["deps"].network = "finney"                  # the API says "test"
+        with pytest.raises(F.Refused, match="pass --network test"):
+            run(env)
+        assert env["chain"].payments == [] and seen == []
+        env["api"].info_network = "wss://node.example:443"   # a URL: not comparable
+        run(env)
+        assert seen == ["finney"]
 
     def test_a_used_payment_is_not_reused(self, env):
         run(env)

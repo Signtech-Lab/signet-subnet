@@ -6,7 +6,7 @@
 
 Left running, it records each round's published commitment while the round is
 open, syncs the round's accepted models once they are final, and fetches the
-round's clips once they are released (two hours after close). Everything lands
+round's clips once the API releases them (a set time after close). Everything lands
 under --state-dir/rounds/<round>/. The clips are private: never publish them.
 """
 

@@ -9,9 +9,9 @@ The flow, end to end:
 
 1. The miner checks the file locally (``signet miner check``) against the
    architecture's published tensor spec and the round's limits.
-2. The miner pays the round's submission fee: Signet alpha moved to the owner's
-   fee hotkey and transferred to the owner's fee coldkey, in one finalized
-   extrinsic signed by the coldkey that owns the mining hotkey.
+2. The miner pays the round's submission fee: Signet alpha burned
+   (``burn_alpha``) in one finalized extrinsic signed by the coldkey that owns
+   the mining hotkey. Nobody receives it.
 3. The miner asks the API for upload access with a request signed by the mining
    hotkey, naming the file's SHA-256 and the payment. The API verifies the
    payment from chain events and returns a credential that can write exactly one

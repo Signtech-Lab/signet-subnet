@@ -1,24 +1,17 @@
 """Chain access.
 
 The subnet's on-chain surface is deliberately small: validators read the
-metagraph and set weights. Miners no longer write anything here; they submit
-through the owner's API (see ``signet.submission``). Everything else (manifests,
-weights, scoring records) lives off-chain, bound to the chain only by the digests
-inside those commitments.
+metagraph and set weights. Miners write nothing here; they submit through the
+owner's API (``signet.submission``), which reads their fee payments back from
+chain events (the helpers at the bottom of this module).
 
 Written against the bittensor v11 SDK, which reads through *namespaces*
 (``subtensor.subnets.metagraph(...)``) and writes through *intents* submitted
-via ``subtensor.execute(...)``. One property of v11 shapes this module more than
-the spelling does: **the metagraph carries every neuron's commitment inline**, so
-a validator reads the whole round's submissions in a single call rather than
-making one round trip per registered hotkey. At 256 uids that is the difference
-between a round starting in a second and starting in a minute. Confirmed against
-finney netuid 3, which uses commitments: one call returns 256 neurons and 167
-commitment records together, and ``commitments=True`` is the read's default.
+via ``subtensor.execute(...)``.
 
 ``bittensor`` is imported lazily inside each function. It is a heavy import with
-its own substrate stack, and the scoring, miner-preflight and re-scoring paths
-must stay usable without it.
+its own substrate stack, and the scoring and miner-preflight paths must stay
+usable without it.
 """
 
 from __future__ import annotations
@@ -28,39 +21,15 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from signet.common.commitments import Commitment, CommitmentError, is_ours
-
 log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class NeuronView:
-    """One registered neuron, as this subnet needs to see it.
-
-    Only what is actually read. It carried ``stake`` and ``is_validator`` as
-    well, and nothing anywhere consumed either: the weight vector is resolved
-    from hotkeys and uids, and ``SetWeights`` preflights registration and the
-    rate limit itself. ``stake`` was worse than unused, because building it
-    crashed. See :func:`fetch_metagraph`.
-    """
+    """One registered neuron, as this subnet needs to see it."""
 
     uid: int
     hotkey: str
-
-
-@dataclass(frozen=True)
-class SubmissionRecord:
-    """A parsed commitment together with who published it and when.
-
-    The hotkey travels with the payload because it is what binds a submission to
-    an identity. A manifest declaring a different hotkey than the one that
-    committed it is another miner's work, and the validator rejects it on that
-    basis: so the two must not be separated between reading and checking.
-    """
-
-    hotkey: str
-    uid: int | None
-    block: int
-    commitment: Commitment
+    validator_permit: bool = False
 
 
 @dataclass
@@ -71,7 +40,6 @@ class MetagraphView:
     block: int
     owner_hotkey: str
     neurons: list[NeuronView]
-    submissions: list[SubmissionRecord]
 
     def hotkeys(self) -> list[str]:
         return [n.hotkey for n in self.neurons]
@@ -80,12 +48,10 @@ class MetagraphView:
         return next((n.uid for n in self.neurons if n.hotkey == hotkey), None)
 
     def owner_uid(self) -> int | None:
-        """The uid that undistributed emissions burn to.
+        """The UID the owner's hotkey holds now, or None.
 
-        Emissions the arena curve does not consume must go somewhere the
-        operator controls. Resolving the owner from the metagraph rather than
-        hard-coding a uid is the only way to be sure it is not a stranger who
-        registered into that slot.
+        The burn share is sent to the round's ``burn_uid`` only when it is this UID:
+        otherwise it would pay whoever registered into that slot.
         """
         return self.uid_of(self.owner_hotkey)
 
@@ -119,73 +85,21 @@ def current_block(subtensor) -> int:
 
 
 def fetch_metagraph(subtensor, netuid: int) -> MetagraphView:
-    """Read the metagraph and every commitment on it in one call.
+    """Read the subnet's neurons and owner at the chain head.
 
-    This used to build a ``stake`` float per neuron with
-    ``float(n.total_stake)``, which raises ``TypeError`` on a real metagraph:
-    ``total_stake`` is a ``Balance``, and ``Balance`` defines no ``__float__``.
-    So the first call of every round died before it read a single commitment, and
-    only a live chain could show it. The obvious repair is ``.tao``, and that is
-    also wrong: a neuron's stake is denominated in the subnet's alpha, and
-    ``Balance.tao`` raises ``UnitMismatchError`` for alpha. ``.amount`` is the
-    unit-agnostic accessor, but nothing read the field, so it is gone instead.
+    Stake is not read: nothing here needs it, and ``float()`` on the SDK's
+    ``Balance`` raises (it is alpha-denominated, and ``.tao`` refuses alpha).
     """
     graph = subtensor.subnets.metagraph(netuid=netuid)
-
-    neurons = [
-        NeuronView(uid=int(n.uid), hotkey=str(n.hotkey))
-        for n in graph.neurons
-    ]
-    registered = {n.hotkey for n in neurons}
-
-    submissions: list[SubmissionRecord] = []
-    skipped = 0
-    for uid, record in sorted(graph.commitments.items()):
-        if getattr(record, "encrypted", False) and not getattr(record, "revealed", None):
-            # Commit-reveal: the payload is timelock-encrypted and the chain
-            # reveals it at its drand round. There is nothing to parse yet, and
-            # guessing at the ciphertext would count as a malformed commitment.
-            log.debug("uid %s holds an unrevealed commitment", uid)
-            continue
-        payload = getattr(record, "data", None)
-        if not payload or not is_ours(payload):
-            continue
-        try:
-            commitment = Commitment.decode(payload)
-        except CommitmentError as exc:
-            # One miner's malformed string must not stop a round. Most hotkeys
-            # at any moment hold nothing, something from an older spec version,
-            # or another convention entirely.
-            skipped += 1
-            log.debug("skipping malformed commitment from uid %s: %s", uid, exc)
-            continue
-        # The hotkey comes off the commitment, not from a uid lookup. The record
-        # names the account that signed the write, which is what a submission is
-        # attributed to; resolving the uid against the neuron list instead would
-        # credit whoever holds that slot now, and a uid recycled between the two
-        # reads pays a stranger for another miner's model.
-        hotkey = str(getattr(record, "hotkey", "") or "")
-        if not hotkey or hotkey not in registered:
-            continue
-        submissions.append(
-            SubmissionRecord(
-                hotkey=hotkey,
-                uid=int(uid),
-                block=int(getattr(record, "block", 0) or 0),
-                commitment=commitment,
-            )
-        )
-
-    log.info(
-        "netuid %s at block %s: %d neurons, %d submissions, %d malformed",
-        netuid, graph.block, len(neurons), len(submissions), skipped,
-    )
+    neurons = [NeuronView(uid=int(n.uid), hotkey=str(n.hotkey),
+                          validator_permit=bool(getattr(n, "validator_permit", False)))
+               for n in graph.neurons]
+    log.debug("netuid %s at block %s: %d neurons", netuid, graph.block, len(neurons))
     return MetagraphView(
         netuid=netuid,
         block=int(graph.block),
         owner_hotkey=str(getattr(graph, "owner_hotkey", "") or ""),
         neurons=neurons,
-        submissions=submissions,
     )
 
 
@@ -244,55 +158,6 @@ def _is_rate_limit(message: str) -> bool:
     return "ratelimit" in lowered or "settingweightstoofast" in lowered
 
 
-def resolve_weight_vector(
-    weights: dict[str, float],
-    metagraph: MetagraphView,
-) -> tuple[list[int], list[float]]:
-    """Map hotkey-keyed emission weights onto uids, burning the remainder.
-
-    Two things happen here that the scoring layer deliberately does not do.
-
-    A hotkey that deregistered between the round freeze and the write is
-    **dropped**, not mapped to whoever now holds its uid. Paying a new registrant
-    for a predecessor's work is worse than paying nobody.
-
-    The share the arena curve did not consume is **burned to the subnet owner**
-    rather than renormalised across the miners who did qualify. Renormalising
-    would pay a two-miner round exactly what a full one pays, which is a standing
-    incentive to suppress competition.
-    """
-    uids: list[int] = []
-    values: list[float] = []
-
-    for hotkey, weight in sorted(weights.items()):
-        if weight <= 0.0:
-            continue
-        uid = metagraph.uid_of(hotkey)
-        if uid is None:
-            log.warning("dropping weight for deregistered hotkey %s", hotkey)
-            continue
-        uids.append(uid)
-        values.append(float(weight))
-
-    burn = max(0.0, 1.0 - sum(values))
-    if burn > 1e-9:
-        owner_uid = metagraph.owner_uid()
-        if owner_uid is None:
-            # A short vector would be renormalised by the chain across the paid
-            # miners (exactly the redistribution the emission design forbids)
-            # and inventing a burn target would hand the remainder to an
-            # arbitrary neuron. Abstain instead; the caller sets no weights.
-            log.error("owner hotkey not on metagraph; %.4f cannot be burned, abstaining", burn)
-            return [], []
-        elif owner_uid in uids:
-            values[uids.index(owner_uid)] += burn
-        else:
-            uids.append(owner_uid)
-            values.append(burn)
-
-    return uids, values
-
-
 # ---------------------------------------------------------------------------
 # Submissions through the owner's API
 #
@@ -333,8 +198,14 @@ def nonce_store(retention_seconds: float):
     return http_auth.InMemoryNonceStore(retention=retention_seconds)
 
 
+#: How far ahead of the receiver's clock a request's nonce may be. The SDK's
+#: default is 2 s, which refuses any sender whose clock runs a little fast.
+ALLOWED_CLOCK_SKEW = 30.0
+
+
 def verify_request(headers, body: bytes, *, method: str, path: str, receiver: str,
-                   store, max_age: float = 60.0) -> str:
+                   store, max_age: float = 60.0,
+                   allowed_skew: float = ALLOWED_CLOCK_SKEW) -> str:
     """The sr25519 hotkey that signed this request, or RequestRejected.
 
     The scheme is pinned to sr25519 rather than read from the request: the
@@ -349,7 +220,8 @@ def verify_request(headers, body: bytes, *, method: str, path: str, receiver: st
     try:
         caller = http_auth.verify(
             headers, body, method=method, path=path, self_hotkey_ss58=receiver,
-            expected_crypto_type=sr25519, max_age=max_age, nonce_store=store,
+            expected_crypto_type=sr25519, max_age=max_age, allowed_skew=allowed_skew,
+            nonce_store=store,
         )
     except http_auth.StaleRequest as exc:
         raise RequestRejected("stale_request", f"{exc}; check this machine's clock") from None
@@ -391,31 +263,12 @@ def stake_alpha_rao(subtensor, *, coldkey: str, hotkey: str, netuid: int) -> int
     return int(getattr(balance, "rao", balance))
 
 
-def fee_payment_call(
-    subtensor, *, netuid: int, fee_hotkey: str, fee_coldkey: str, alpha_rao: int,
-    source_hotkey: str,
-):
-    """The call that pays a submission fee; see ``signet.submission.payment``.
+def fee_burn_call(*, netuid: int, hotkey: str, alpha_rao: int):
+    """The call that pays a submission fee: burn ``alpha_rao`` of the signing
+    coldkey's alpha staked on ``hotkey``; see ``signet.submission.payment``."""
+    from bittensor._generated.calls import SubtensorModule
 
-    A ``transfer_stake`` to the fee coldkey on the fee hotkey, preceded by a
-    ``move_stake`` when the miner's alpha sits on another hotkey. ``batch_all``
-    makes the two atomic: the move never lands without the transfer.
-    """
-    from bittensor._generated.calls import SubtensorModule, Utility
-
-    transfer = SubtensorModule.transfer_stake(
-        destination_coldkey=fee_coldkey, hotkey=fee_hotkey,
-        origin_netuid=netuid, destination_netuid=netuid, alpha_amount=alpha_rao,
-    )
-    if source_hotkey == fee_hotkey:
-        return transfer
-    move = SubtensorModule.move_stake(
-        origin_hotkey=source_hotkey, destination_hotkey=fee_hotkey,
-        origin_netuid=netuid, destination_netuid=netuid, alpha_amount=alpha_rao,
-    )
-    # Nested calls must be composed first: batch_all rejects raw call tuples
-    # with "expected an enum variant".
-    return Utility.batch_all(calls=[subtensor.compose(move), subtensor.compose(transfer)])
+    return SubtensorModule.burn_alpha(hotkey=hotkey, amount=alpha_rao, netuid=netuid)
 
 
 def submit_coldkey_call(subtensor, wallet, call) -> tuple[int, str, int]:
@@ -510,14 +363,3 @@ def registered_uid(subtensor, netuid: int, hotkey: str) -> int | None:
         raise ChainUnavailable(f"could not read the uid of {hotkey}: {exc}") from exc
     uid = getattr(uid, "value", uid)
     return None if uid is None else int(uid)
-
-
-def stake_transfers_enabled(subtensor, netuid: int) -> bool:
-    """``TransferToggle``: off means every ``transfer_stake`` fails, fee included."""
-    from bittensor._generated import storage
-
-    try:
-        value = subtensor.query(storage.SubtensorModule.TransferToggle, [netuid])
-    except Exception as exc:
-        raise ChainUnavailable(f"could not read TransferToggle: {exc}") from exc
-    return bool(getattr(value, "value", value))

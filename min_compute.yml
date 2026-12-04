@@ -1,74 +1,49 @@
 # Minimum compute for each role.
 #
-# The asymmetry is deliberate. A miner commits a digest and stops; a validator
-# executes every submission on private data. Validators carry the cost that
-# makes the subnet trustless.
+# A miner trains weights and uploads one file per round; nothing is served and
+# nothing is queried. A validator runs every round's models on the round's
+# clips and scores the English with MetricX-24, so it needs a real GPU.
 
-version: "0.1.0"
+version: "0.2.0"
 
 miner:
-  # Nothing at scoring time: a miner serves nothing and is never queried.
-  # These are the requirements to *commit*; training is your own problem and is
-  # not bounded here.
+  # To check and submit a weights file. Training is your own business and is not
+  # bounded here; in practice it wants a CUDA GPU, and extracting features for
+  # a public corpus wants many CPU cores (MediaPipe runs on the CPU).
   cpu:
     min_cores: 2
   ram:
-    min_gb: 4
+    min_gb: 8
   storage:
     min_gb: 20
   gpu:
     required: false
   network:
     min_download_mbps: 50
-    min_upload_mbps: 50
+    min_upload_mbps: 50   # a float32 weights file is about 2.7 GB
 
 validator:
   cpu:
-    min_cores: 16
-    recommended_cores: 32   # video decode across 300 clips is CPU-bound
+    min_cores: 8
+    recommended_cores: 16   # MediaPipe landmarks are extracted on the CPU
   ram:
-    min_gb: 64
+    min_gb: 64              # MetricX-24 XXL is read through host memory once
   storage:
-    min_gb: 500             # artifact cache plus the held-out corpus
+    min_gb: 500             # every round's models (1.3-2.7 GB each), MetricX, extractors
     type: ssd
   gpu:
     required: true
-    # Not a suggestion. `constants.SUBMISSION_VRAM_GIB` and
-    # `constants.SUBMISSION_GPU_COUNT` together are the allocation every
-    # submission is given, and both halves are consensus-critical. There is no
-    # parameter cap any more: this is the bound that replaced it.
-    #
-    # Per submission, on ONE card. A card smaller than the budget cannot enforce
-    # it; a submission spread over two cards is a different allocation at the
-    # same total, because a model that loads in 40 GiB on one card may not load
-    # in 2x20. The runner refuses to start rather than score under an allocation
-    # the rest of the network is not using.
+    # MetricX-24 hybrid XXL in bfloat16 needs about 26 GB on its own; the
+    # translation model (670M parameters, float32) and the DINOv2 extractors
+    # run before it, one at a time. One card: the models and MetricX run on
+    # the same device, in sequence.
     min_vram_gb: 40
-    devices_per_submission: 1
-    recommended: "any 48 GB card (RTX 6000 Ada, L40S, A6000) or larger"
-    note: >
-      Per concurrent submission. Extra cards raise a validator's throughput (four cards score four submissions at once) which is what actually bounds
-      a round; they do not raise what any one submission is given.
-
+    recommended: "any 48 GB card (L40S, RTX 6000 Ada, A6000) or an 80 GB A100/H100"
   network:
-    min_download_mbps: 500  # submissions are multi-gigabyte, up to 64 per round
-    min_upload_mbps: 100
+    min_download_mbps: 500  # every accepted model of every round is downloaded
+    min_upload_mbps: 50
   software:
-    # No container runtime. Submissions are isolated with kernel namespaces:
-    # bubblewrap for the filesystem and network, util-linux's unshare for the
-    # size-capped scratch. Both are in every distribution's base repositories.
-    - bubblewrap                # >= 0.5; provides bwrap
-    - util-linux                # provides unshare
-    - ffmpeg
-    # Unprivileged user namespaces must be permitted, and this is the one
-    # requirement an operator is most likely to trip over. Measured on Ubuntu
-    # 24.04, which ships kernel.apparmor_restrict_unprivileged_userns=1: no
-    # combination of unshare and bwrap can create a mapped user namespace under
-    # that policy, so no submission can be isolated. Either
-    #
-    #   sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-    #
-    # or load an AppArmor profile that permits it. Ubuntu 22.04 needs neither.
-    # The validator checks the whole arrangement at startup and refuses to run
-    # rather than scoring unisolated code.
-    - "kernel: unprivileged user namespaces permitted (see note above)"
+    - "CUDA driver for the installed torch build"
+    # MediaPipe's Tasks API links against EGL even on the CPU delegate.
+    - libegl1
+    - libgles2

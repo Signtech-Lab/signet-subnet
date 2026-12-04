@@ -17,8 +17,14 @@ from signet.submission import protocol as P
 DEFAULT_API_URL = "https://signtech.ai"
 
 
+#: The code of an ApiError raised when the API could not be reached at all
+#: (connection refused, timeout, TLS failure): status 0, retryable.
+UNREACHABLE = "unreachable"
+
+
 class ApiError(RuntimeError):
-    """The API refused a request. ``code`` is its machine-readable reason."""
+    """The API refused a request, or could not be reached (``UNREACHABLE``).
+    ``code`` is its machine-readable reason."""
 
     def __init__(self, status: int, code: str, detail: str):
         super().__init__(f"{code}: {detail}" if detail else code)
@@ -71,12 +77,24 @@ class ApiClient:
             else:
                 code, detail = f"http_{response.status_code}", response.text[:300]
             raise ApiError(response.status_code, code, detail or "")
-        if payload is None:
-            raise ApiError(response.status_code, "bad_response", "the API did not return JSON")
+        if not isinstance(payload, dict):
+            raise ApiError(response.status_code, "bad_response",
+                           "the API did not return a JSON object")
         return payload
 
+    def _send(self, method: str, path: str, **options) -> Any:
+        import httpx
+
+        try:
+            response = self._http.request(method, path, **options)
+        except httpx.HTTPError as exc:
+            # A network failure is an answer like any other to the callers: they
+            # retry or abstain on ApiError, and must never die of a timeout.
+            raise ApiError(0, UNREACHABLE, f"{type(exc).__name__}: {exc}"[:300]) from None
+        return self._decode(response)
+
     def _get(self, path: str) -> Any:
-        return self._decode(self._http.get(path))
+        return self._send("GET", path)
 
     @property
     def api_hotkey(self) -> str:
@@ -94,7 +112,7 @@ class ApiClient:
         )
         if body:
             headers["Content-Type"] = "application/json"
-        return self._decode(self._http.request(method, path, content=body, headers=headers))
+        return self._send(method, path, content=body, headers=headers)
 
     # -- public -----------------------------------------------------------
 
@@ -108,6 +126,9 @@ class ApiClient:
 
     def settings(self) -> dict:
         return self._get(P.PATH_SETTINGS)
+
+    def round_settings(self, round_id: int) -> dict:
+        return self._get(P.path_round_settings(round_id))
 
     def architecture(self, arch_id: str) -> dict:
         return self._get(P.path_architecture(arch_id))

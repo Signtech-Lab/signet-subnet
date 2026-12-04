@@ -38,6 +38,11 @@ PATH_UPLOADS_COMPLETE = f"{PREFIX}/uploads/complete"
 PATH_ADMIN_SETTINGS = f"{PREFIX}/admin/settings"
 
 
+def path_round_settings(round_id: int) -> str:
+    """GET: the settings version a round is judged by (public, like every version)."""
+    return f"{PATH_SETTINGS}/rounds/{int(round_id)}"
+
+
 def path_architecture(arch_id: str) -> str:
     return f"{PATH_ARCHITECTURES}/{arch_id}"
 
@@ -87,6 +92,13 @@ R_TOO_MANY_PARAMETERS = "too_many_parameters"
 R_DUPLICATE = "duplicate"
 R_NOT_COMPLETED = "not_completed"
 R_OBJECT_MISSING = "object_missing"
+#: The uploaded object changed after the miner completed it.
+R_CHANGED = "changed_after_completion"
+#: The upload could not be checked before the round's list of models was final
+#: (the store kept failing); the slot is closed so the round can go ahead.
+R_NOT_CHECKED = "not_checked"
+#: Checking the upload failed the same unexpected way several times.
+R_CHECK_FAILED = "check_failed"
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -223,6 +235,35 @@ def receipt_message(body: dict) -> bytes:
 
 def sign_receipt(body: dict, keypair) -> str:
     return "0x" + bytes(keypair.sign(receipt_message(body))).hex()
+
+
+#: The settings a round is scored with, signed by the API hotkey and sent to
+#: validators with the round's models: {format, round_id, version,
+#: effective_from, settings}. ``settings`` is the full settings document of the
+#: version frozen for the round (the one in force when it opened).
+ROUND_SETTINGS_FORMAT = "signet-round-settings/1"
+
+
+def round_settings_message(body: dict) -> bytes:
+    if not isinstance(body, dict) or body.get("format") != ROUND_SETTINGS_FORMAT:
+        raise ProtocolError(f"round settings format must be {ROUND_SETTINGS_FORMAT!r}")
+    return canonical_json(body)
+
+
+def sign_round_settings(body: dict, keypair) -> str:
+    return "0x" + bytes(keypair.sign(round_settings_message(body))).hex()
+
+
+def verify_round_settings(body: dict, signature: str, signer_ss58: str) -> bool:
+    from signet.common.chain import verify_signature
+
+    if not isinstance(signature, str) or not signature.startswith("0x"):
+        return False
+    try:
+        return verify_signature(signer_ss58, round_settings_message(body),
+                                bytes.fromhex(signature[2:]))
+    except (ValueError, ProtocolError):
+        return False
 
 
 def verify_receipt(body: dict, signature: str, signer_ss58: str) -> bool:

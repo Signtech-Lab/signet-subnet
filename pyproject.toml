@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "signet-subnet"
 version = "0.1.0"
-description = "Signet: the sign-language translation subnet on Bittensor. Miners submit frozen artifacts; validators execute them offline on private held-out footage and score the English they produce."
+description = "Signet: the sign-language translation subnet on Bittensor. Miners submit weights for one fixed ASL-to-English architecture; validators run every model on each round's clips and pay the best."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Signet Subnet" }]
-keywords = ["bittensor", "sign-language", "translation", "asl", "pose", "accessibility"]
+keywords = ["bittensor", "sign-language", "translation", "asl", "accessibility"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -20,14 +20,10 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
-# The base install is what a *miner* needs to build and commit a submission, and
-# what anyone needs to re-score a published round from its record. Neither of
-# those touches a tensor, a video decoder or a pose estimator.
-#
-# The layering this reflects is real and enforced by tests/unit/test_layering.py:
-# common, scoring (except pose_metric), holdout and miner import nothing heavy.
-# Declaring torch here would put a multi-gigabyte tensor stack in front of a
-# miner who only wants to check their manifest is well-formed.
+# The base install is what a miner needs to check and submit a weights file, and
+# what a validator needs to sync rounds and talk to the chain. Neither touches a
+# tensor, a video decoder or a pose estimator; tests/unit/test_layering.py keeps
+# it that way. Training, feature extraction and scoring are extras.
 dependencies = [
   # 11.1 is the first SDK with the v11 namespaces, raw-call submission and
   # btauth/1 request signing that the chain layer and the submission CLI use.
@@ -37,40 +33,47 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Metric computation. sacrebleu is small; BLEURT brings transformers and torch,
-# and carries the highest weight in the composite, so a validator needs both and
-# a miner iterating locally may reasonably want only the first.
+# chrF. Exact versions that decide numbers are in constraints.txt.
 scoring = [
   "sacrebleu>=2.4",
   "numpy>=1.26",
 ]
-# bleurt-pytorch 0.0.1 imports pruning helpers that transformers removed in
-# 4.50, and its tokenizer needs sentencepiece and protobuf.
-bleurt = [
-  "signet-subnet[scoring]",
-  "torch>=2.2",
-  "transformers>=4.44,<4.50",
-  "bleurt-pytorch>=0.0.1",
+# The architecture: SHuBERT-style sign encoder + ByT5-Base (signet.model).
+model = [
+  "torch>=2.4",
+  "transformers>=4.46,<5",
+  "safetensors>=0.4",
+  "numpy>=1.26",
+]
+# Video in, features out (signet.features): PyAV decoding, MediaPipe
+# landmarks, OpenCV crops, DINOv2. MediaPipe also needs the system's EGL
+# library (Debian/Ubuntu: apt install libegl1 libgles2).
+features = [
+  "signet-subnet[model]",
+  "mediapipe>=0.10.14",
+  "opencv-contrib-python>=4.9",   # what mediapipe itself requires; one cv2, not two
+  "av>=12",
+]
+# MetricX-24: converting it (`signet validator metricx`) and running it. Its
+# mT5 tokenizer needs sentencepiece and protobuf.
+metricx = [
+  "signet-subnet[model]",
   "sentencepiece>=0.2",
   "protobuf>=4",
 ]
-# Keypoint extraction, for architectures that use it internally. Not a
-# submission contract and not scored since spec 4; this is what a miner needs to
-# run the reference model locally.
-pose = [
-  "mediapipe>=1.0",
-  "opencv-python-headless>=4.9",
-  "numpy>=1.26",
-]
-# Everything a validator runs.
-validator = [
-  "signet-subnet[bleurt]",
-  "signet-subnet[pose]",
-]
 # Uploading a submission through the subnet's API, which hands out a temporary
-# R2 credential for one object. Miners only.
+# R2 credential for one object.
 r2 = [
   "boto3>=1.34",
+]
+# Everything a miner runs: features, training, a local chrF, the upload.
+miner = [
+  "signet-subnet[features,scoring,r2]",
+]
+# Everything a validator runs. Install with `-c constraints.txt`: validators
+# must run the same versions to produce the same numbers.
+validator = [
+  "signet-subnet[features,scoring,metricx]",
 ]
 dev = [
   "pytest>=8.0",
@@ -96,9 +99,9 @@ include = ["signet*", "neurons*"]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
-  "slow: needs model downloads or sandboxed execution",
+  "slow: needs model downloads or the full model stack",
   "gpu: needs a GPU",
-  "integration: exercises several stages together; no chain, no real sandbox",
+  "integration: exercises several stages together; no chain",
 ]
 
 [tool.ruff]

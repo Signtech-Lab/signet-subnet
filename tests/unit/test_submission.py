@@ -29,7 +29,7 @@ from signet.submission.payment import (
     PaymentError,
     PaymentRef,
     check_fee,
-    find_fee_transfer,
+    find_fee_burn,
     normalize_event,
 )
 from signet.submission.rounds import round_at, round_by_id
@@ -41,7 +41,12 @@ from signet.submission.safetensors import (
     read_layout,
 )
 from signet.submission.settings import (
+    DEFAULTS,
+    EVAL_DEFAULTS,
+    FIELD_HELP,
     NOTICE_SECONDS,
+    SCORING_DEFAULTS,
+    SETTINGS_FORMAT,
     SettingsError,
     SubmissionSettings,
 )
@@ -82,8 +87,6 @@ def settings_doc(**changes) -> dict:
     doc = {
         "submissions_open": True,
         "fee_alpha_rao": 2_000_000_000,
-        "fee_hotkey": "5DAoDtMxVqtMu2Nd5E7QhPEGXDMgrySvE1b3rRT5ARDhfNNK",
-        "fee_coldkey": "5HEQxtx6v1NK9WW51N1XXsadZMoBRxsDbRSuScT5K6ChibnM",
         "architectures": ["tiny-v1"],
         "allowed_dtypes": ["F32", "F16", "BF16"],
         "max_model_bytes": 1 << 30,
@@ -93,6 +96,7 @@ def settings_doc(**changes) -> dict:
         "upload_credential_ttl_seconds": 6 * 3600,
         "complete_grace_seconds": 1800,
     }
+    doc.update({k: v for k, v in DEFAULTS.items() if k not in doc})
     doc.update(changes)
     return doc
 
@@ -175,6 +179,33 @@ class TestSafetensorsHeader:
             parse_layout(blob[:8], b"", 10 ** 12)
         with pytest.raises(SafetensorsError, match="past the end"):
             parse_layout(struct.pack("<Q", 100), b"", 50)
+
+    @pytest.mark.parametrize("raw", [
+        # An integer too long for int() (ValueError in json), deep nesting
+        # (RecursionError), and a dtype that is not even hashable (TypeError).
+        b'{"a":{"dtype":"F32","shape":[' + b"1" * 5000 + b'],"data_offsets":[0,4]}}',
+        b'{"a":' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+        b'{"a":{"dtype":[],"shape":[1],"data_offsets":[0,4]}}',
+    ], ids=["huge-int", "deep-nesting", "list-dtype"])
+    def test_hostile_json_is_a_bad_header_not_a_crash(self, raw):
+        with pytest.raises(SafetensorsError):
+            parse(safetensors_bytes(header_override=raw) + bytes(16))
+
+    def test_a_string_that_is_not_unicode_is_refused(self):
+        # json accepts a lone surrogate escape; the reference loader does not.
+        raw = b'{"__metadata__":{"format":"\\ud800"},"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}'
+        with pytest.raises(SafetensorsError, match="Unicode"):
+            parse(safetensors_bytes(header_override=raw) + bytes(4))
+
+    def test_metadata_is_bounded(self):
+        parse(safetensors_bytes(metadata={"format": "pt"}))
+        with pytest.raises(SafetensorsError, match="metadata"):
+            parse(safetensors_bytes(metadata={"x": "y" * 5000}))
+
+    def test_fp8_is_not_an_allowed_dtype(self):
+        from signet.submission.safetensors import FLOAT_DTYPES
+
+        assert {"F64", "F32", "F16", "BF16"} == FLOAT_DTYPES
 
     def test_the_header_hash_identifies_the_header(self):
         a = parse(safetensors_bytes())
@@ -268,32 +299,107 @@ class TestAdmissionChecks:
 # ---------------------------------------------------------------------------
 
 class TestSettings:
+    def test_scoring_fields_are_settings_with_bounds(self):
+        settings = SubmissionSettings.from_dict(settings_doc(burn_rate=0.25, tie_epsilon=0))
+        assert settings.burn_rate == 0.25 and settings.tie_epsilon == 0.0
+        assert settings.scoring()["burn_rate"] == 0.25
+        for bad in ({"burn_rate": 1.5}, {"burn_rate": True}, {"burn_rate": float("nan")},
+                    {"max_translation_bytes": 10}, {"score_weight_metricx": "0.7"}):
+            with pytest.raises(SettingsError):
+                SubmissionSettings.from_dict(settings_doc(**bad))
+        assert set(FIELD_HELP) == set(SubmissionSettings.__dataclass_fields__)
+
+    def test_a_version_stored_before_scoring_settings_reads_with_the_defaults(self):
+        old = {k: v for k, v in settings_doc().items() if k not in DEFAULTS
+               or k == "eval_time_limit_seconds"}
+        old.update(fee_hotkey=FEE_HK, fee_coldkey=FEE_CK)
+        settings = SubmissionSettings.from_dict({"format": "signet-settings/1", **old})
+        assert settings.burn_rate == SCORING_DEFAULTS["burn_rate"]
+        assert settings.to_dict()["format"] == SETTINGS_FORMAT
+        assert "fee_hotkey" not in settings.to_dict()
+        with pytest.raises(SettingsError, match="format"):
+            SubmissionSettings.from_dict({"format": "signet-settings/1", **settings_doc()})
+
+    def test_a_transfer_era_version_drops_its_fee_account_and_defaults_the_rest(self):
+        """/2 paid the fee to an owner account; the fee is burned now, and every
+        field added since reads at its default."""
+        doc = {k: v for k, v in settings_doc().items() if k not in EVAL_DEFAULTS
+               and k not in ("grounding_distractors", "burn_uid", "metricx_files_sha256")}
+        doc.update(format="signet-settings/2", fee_hotkey=FEE_HK, fee_coldkey=FEE_CK)
+        settings = SubmissionSettings.from_dict(doc)
+        assert settings.grounding_distractors == SCORING_DEFAULTS["grounding_distractors"]
+        assert settings.eval_data_delay_seconds == EVAL_DEFAULTS["eval_data_delay_seconds"]
+        assert settings.metricx_files_sha256 == SCORING_DEFAULTS["metricx_files_sha256"]
+        assert set(settings.to_dict()) == set(DEFAULTS) | {"format", "submissions_open",
+                                                           "fee_alpha_rao", "architectures",
+                                                           "allowed_dtypes", "max_model_bytes",
+                                                           "max_parameters",
+                                                           "payment_max_age_seconds",
+                                                           "upload_credential_ttl_seconds",
+                                                           "complete_grace_seconds"}
+
+    def test_the_current_format_names_every_field_and_no_fee_account(self):
+        doc = settings_doc()
+        del doc["grounding_distractors"]
+        with pytest.raises(SettingsError, match="missing fields"):
+            SubmissionSettings.from_dict(doc)
+        with pytest.raises(SettingsError, match=r"unknown fields \['fee_hotkey'\]"):
+            SubmissionSettings.from_dict(settings_doc(fee_hotkey=FEE_HK))
+        with pytest.raises(SettingsError):
+            SubmissionSettings.from_dict(settings_doc(grounding_distractors=11))
+
     def test_a_complete_document_parses_and_round_trips(self):
         settings = SubmissionSettings.from_dict(settings_doc())
         assert SubmissionSettings.from_dict(settings.to_dict()) == settings
         assert settings.fee_alpha == 2.0
+        assert set(FIELD_HELP) == set(SubmissionSettings.__dataclass_fields__)
+
+    def test_scoring_and_evaluation_data_views(self):
+        settings = SubmissionSettings.from_dict(settings_doc(eval_void_after_seconds=7200))
+        assert set(settings.scoring()) == set(SCORING_DEFAULTS)
+        assert set(settings.evaluation_data()) == set(EVAL_DEFAULTS)
+        assert settings.evaluation_data()["eval_void_after_seconds"] == 7200
 
     def test_missing_and_unknown_fields_are_named(self):
         doc = settings_doc()
-        del doc["fee_hotkey"]
-        doc["fee_hotkeys"] = []
-        with pytest.raises(SettingsError, match=r"missing fields \['fee_hotkey'\].*unknown"):
+        del doc["max_parameters"]
+        doc["max_paramters"] = 1
+        with pytest.raises(SettingsError, match=r"missing fields \['max_parameters'\].*unknown"):
             SubmissionSettings.from_dict(doc)
 
     def test_bounds_and_types_are_enforced(self):
+        pins = {"model.safetensors": "ab" * 32}
         for change in (
             {"fee_alpha_rao": 0},
             {"fee_alpha_rao": True},
             {"max_model_bytes": 10},
             {"upload_credential_ttl_seconds": 8 * 86400},
-            {"fee_coldkey": "not-an-address"},
             {"allowed_dtypes": ["I8"]},
             {"allowed_dtypes": []},
             {"architectures": ["tiny-v1", "tiny-v1"]},
             {"submissions_open": "yes"},
+            {"eval_require_commitment": 1},
+            {"unicode_version": "15"},
+            {"metricx_checkpoint": "not a repo"},
+            {"metricx_files_sha256": {"config.json": "ab" * 32}},
+            {"metricx_files_sha256": {**pins, "../x": "ab" * 32}},
+            {"metricx_files_sha256": {"model.safetensors": "AB" * 32}},
+            {"eval_void_after_seconds": 0},
+            {"eval_prepare_lead_seconds": 86400},
+            {"max_abs_weight": 0.5},
+            {"burn_uid": -1},
+            {"chrf_beta": 0},
         ):
             with pytest.raises(SettingsError):
                 SubmissionSettings.from_dict(settings_doc(**change))
+        settings = SubmissionSettings.from_dict(settings_doc(metricx_files_sha256=pins))
+        assert settings.metricx_files_sha256 == pins
+
+    def test_fields_that_depend_on_each_other_are_checked_together(self):
+        with pytest.raises(SettingsError, match="complete_grace_seconds="):
+            SubmissionSettings.from_dict(settings_doc(complete_grace_seconds=6 * 3600))
+        with pytest.raises(SettingsError):
+            SubmissionSettings.from_dict(settings_doc(gate_min_ratio=3.0, gate_max_ratio=2.0))
 
     def test_intake_cannot_be_open_with_nothing_to_accept(self):
         with pytest.raises(SettingsError, match="no architecture"):
@@ -339,11 +445,12 @@ class TestRounds:
 # payments
 # ---------------------------------------------------------------------------
 
-#: A real same-subnet transfer_stake on finney: block 9,634,350, extrinsic 11,
-#: subnet 93. Attribute values exactly as the v11 SDK decoded them.
+#: Accounts and amounts from a real finney extrinsic (block 9,634,350,
+#: extrinsic 11, subnet 93), reused for the burn events below.
 PAYER = "5DkwvmX3HT35CqbUdQBmrHQkkMSTmZtPMjifoehBsKgtVkD9"
 FEE_CK = "5HEQxtx6v1NK9WW51N1XXsadZMoBRxsDbRSuScT5K6ChibnM"
 FEE_HK = "5DAoDtMxVqtMu2Nd5E7QhPEGXDMgrySvE1b3rRT5ARDhfNNK"
+MINER_HK = "5DAoDtMxVqtMu2Nd5E7QhPEGXDMgrySvE1b3rRT5ARDhfNNK"
 ALPHA, TAO, NETUID, INDEX = 3_924_230_769, 55_622_355, 93, 11
 
 
@@ -355,80 +462,77 @@ def event(module, name, attributes, index=INDEX, nested=True):
             "attributes": attributes}
 
 
-def transfer_events(*, payer=PAYER, alpha=ALPHA, netuid=NETUID, index=INDEX, nested=True,
-                    success=True):
+def burn_events(*, payer=PAYER, alpha=ALPHA, netuid=NETUID, index=INDEX, nested=True,
+                success=True):
+    """``burn_alpha`` as the runtime reports it: AlphaBurned(coldkey, hotkey,
+    amount, subnet_id) inside the extrinsic's events."""
     return [
         event("Balances", "Withdraw", {"who": payer, "amount": 1}, index, nested),
-        event("SubtensorModule", "StakeRemoved", (payer, FEE_HK, TAO, alpha, netuid, 0), index, nested),
-        event("SubtensorModule", "StakeAdded", (FEE_CK, FEE_HK, TAO, alpha, netuid, 0), index, nested),
-        event("SubtensorModule", "StakeTransferred", (payer, FEE_CK, FEE_HK, netuid, netuid, TAO),
-              index, nested),
+        event("SubtensorModule", "AlphaBurned", (payer, MINER_HK, alpha, netuid), index, nested),
         event("System", "ExtrinsicSuccess" if success else "ExtrinsicFailed", {}, index, nested),
     ]
 
 
 def find(events, index=INDEX):
-    return find_fee_transfer(events, index, netuid=NETUID, fee_hotkey=FEE_HK, fee_coldkey=FEE_CK)
+    return find_fee_burn(events, index, netuid=NETUID)
 
 
 class TestPaymentEvents:
-    def test_the_real_transfer_reads_as_its_alpha_not_its_tao(self):
-        """StakeTransferred's last field is the TAO value; reading it as alpha
-        would undercharge by the subnet's price."""
-        found = find(transfer_events())
-        assert (found.payer_coldkey, found.alpha_rao, found.tao_rao) == (PAYER, ALPHA, TAO)
+    def test_a_burn_reads_as_its_payer_and_amount(self):
+        found = find(burn_events())
+        assert (found.payer_coldkey, found.alpha_rao, found.burns) == (PAYER, ALPHA, 1)
 
     def test_both_event_shapes_read_the_same(self):
-        assert find(transfer_events(nested=False)) == find(transfer_events())
+        assert find(burn_events(nested=False)) == find(burn_events())
 
-    def test_a_move_before_the_transfer_is_not_counted(self):
-        """The batch moves the alpha onto the fee hotkey first. That StakeAdded
-        is still the miner's own stake and must not count as paid."""
-        move = [
-            event("SubtensorModule", "StakeRemoved", (PAYER, "5Other", TAO, ALPHA, NETUID, 0)),
-            event("SubtensorModule", "StakeAdded", (PAYER, FEE_HK, TAO, ALPHA, NETUID, 0)),
-            event("SubtensorModule", "StakeMoved", (PAYER, "5Other", NETUID, FEE_HK, NETUID, TAO)),
-        ]
-        found = find(move + transfer_events())
-        assert found.alpha_rao == ALPHA and found.transfers == 1
+    def test_named_attributes_read_in_declaration_order(self):
+        named = [event("SubtensorModule", "AlphaBurned",
+                       {"coldkey": PAYER, "hotkey": MINER_HK, "amount": ALPHA,
+                        "subnet_id": NETUID}),
+                 event("System", "ExtrinsicSuccess", {})]
+        assert find(named).alpha_rao == ALPHA
 
     def test_a_failed_extrinsic_pays_nothing(self):
         with pytest.raises(PaymentError) as raised:
-            find(transfer_events(success=False))
+            find(burn_events(success=False))
         assert raised.value.code == "extrinsic_failed"
 
     def test_only_the_named_extrinsic_counts(self):
         with pytest.raises(PaymentError) as raised:
-            find(transfer_events(index=4), index=INDEX)
+            find(burn_events(index=4), index=INDEX)
         assert raised.value.code == "no_such_extrinsic"
 
-    def test_a_transfer_elsewhere_is_not_a_payment(self):
+    def test_a_burn_on_another_subnet_is_not_a_payment(self):
         with pytest.raises(PaymentError) as raised:
-            find(transfer_events(netuid=NETUID + 1))
-        assert raised.value.code == "no_fee_transfer"
+            find(burn_events(netuid=NETUID + 1))
+        assert raised.value.code == "no_fee_burn"
 
-    def test_staking_to_the_fee_hotkey_without_transferring_is_not_a_payment(self):
-        """add_stake leaves the miner owning the alpha; only a transfer pays."""
+    def test_moving_transferring_or_recycling_is_not_a_burn(self):
+        """Stake that moved, changed owner or went back to the subnet's issuance
+        was not burned: only AlphaBurned pays."""
         events = [
-            event("SubtensorModule", "StakeAdded", (PAYER, FEE_HK, TAO, ALPHA, NETUID, 0)),
+            event("SubtensorModule", "StakeAdded", (FEE_CK, FEE_HK, TAO, ALPHA, NETUID, 0)),
+            event("SubtensorModule", "StakeTransferred", (PAYER, FEE_CK, FEE_HK, NETUID, NETUID,
+                                                          TAO)),
+            event("SubtensorModule", "AlphaRecycled", (PAYER, MINER_HK, ALPHA, NETUID)),
             event("System", "ExtrinsicSuccess", {}),
         ]
         with pytest.raises(PaymentError) as raised:
             find(events)
-        assert raised.value.code == "no_fee_transfer"
+        assert raised.value.code == "no_fee_burn"
 
-    def test_several_transfers_in_one_extrinsic_add_up(self):
-        events = transfer_events()[:-1] + transfer_events(alpha=5)[1:]
+    def test_several_burns_in_one_extrinsic_add_up(self):
+        events = burn_events()[:-1] + burn_events(alpha=5)[1:]
         assert find(events).alpha_rao == ALPHA + 5
 
-    def test_transfers_from_two_coldkeys_are_refused(self):
-        events = transfer_events()[:-1] + transfer_events(payer="5SomeoneElse")[1:]
+    def test_burns_from_two_coldkeys_are_refused(self):
+        events = burn_events()[:-1] + burn_events(payer="5SomeoneElse")[1:]
         with pytest.raises(PaymentError) as raised:
             find(events)
         assert raised.value.code == "mixed_payers"
 
     def test_the_payer_must_own_the_hotkey_and_cover_the_fee(self):
-        found = find(transfer_events())
+        found = find(burn_events())
         check_fee(found, payer_coldkey=PAYER, fee_alpha_rao=ALPHA)
         with pytest.raises(PaymentError, match="belongs to") as wrong:
             check_fee(found, payer_coldkey=FEE_CK, fee_alpha_rao=1)

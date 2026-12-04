@@ -11,8 +11,7 @@ earliest (or at --effective-from, if later), except a change to
 submissions_open alone, which applies at once. The API keeps every version.
 
 The request is signed by the hotkey you pass, which must be on the API's admin
-list. The API also checks on chain that the fee hotkey belongs to the fee
-coldkey before it stores the document.
+list. The dashboard's owner page (/owner/settings) does the same with a form.
 """
 
 from __future__ import annotations

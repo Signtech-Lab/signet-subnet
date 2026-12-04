@@ -22,15 +22,20 @@
 # Resolved on python 3.12.13 / linux-x86_64 / CUDA 13.0.
 # Platform-specific wheels below (torch, mediapipe, opencv) will not resolve
 # on a different platform; that is a real constraint, not an oversight.
+#
+# Edited by hand for the MetricX/feature pipeline: bleurt-pytorch removed; av
+# added; mediapipe, opencv and protobuf moved to the versions the feature
+# extraction was checked with (constraints.txt). Regenerate it on the first
+# validator host as above; the test suite checks it agrees with the constraints.
 
 absl-py==2.5.0
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.14.2
+av==19.0.2
 bitarray==3.10.1
 bittensor-core==0.1.3
 bittensor==11.1.0
-bleurt-pytorch==0.0.1
 boto3==1.43.88
 botocore==1.43.88
 certifi==2026.7.22
@@ -74,7 +79,7 @@ markdown-it-py==4.2.0
 MarkupSafe==3.0.3
 matplotlib==3.11.1
 mdurl==0.1.2
-mediapipe==1.0.1
+mediapipe==1.2.3
 mpmath==1.3.0
 networkx==3.6.1
 numpy==2.5.2
@@ -93,14 +98,14 @@ nvidia-nccl-cu13==2.29.7
 nvidia-nvjitlink==13.3.33
 nvidia-nvshmem-cu13==3.4.5
 nvidia-nvtx==13.0.85
-opencv-contrib-python==5.0.0.93
-opencv-python-headless==5.0.0.93
+opencv-contrib-python==5.1.0.95
+opencv-python-headless==5.1.0.95
 packaging==26.3
 parsimonious==0.10.0
 pillow==12.3.0
 pluggy==1.6.0
 portalocker==4.3.0
-protobuf==7.36.1
+protobuf==7.36.2
 pycparser==3.0
 pycryptodome==3.23.0
 pydantic==2.13.5

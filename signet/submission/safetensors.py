@@ -35,12 +35,20 @@ DTYPE_SIZES: dict[str, int] = {
     "I64": 8, "U64": 8, "F64": 8,
 }
 
-#: Floating-point dtypes, the only ones a settings document may allow.
-FLOAT_DTYPES = frozenset({"F64", "F32", "F16", "BF16", "F8_E5M2", "F8_E4M3"})
+#: Floating-point dtypes a settings document may allow: the ones validators read
+#: (signet.evaluation.weights). The FP8 dtypes are left out on purpose: a file in
+#: them would pass upload and then be unreadable to every validator.
+FLOAT_DTYPES = frozenset({"F64", "F32", "F16", "BF16"})
 
-#: The reference implementation's own ceiling on the header, so a file this
-#: rejects is one the standard loader would refuse too.
-MAX_HEADER_BYTES = 100_000_000
+#: Ceiling on the header. The launch architecture's header is about 60 KB (468
+#: tensors); 1 MiB leaves room for any architecture of this size and keeps a
+#: hostile header from costing the API gigabytes of memory to parse (the JSON
+#: of a 100 MB header takes ~2.5 GB and ~20 s). Applied before anything is read.
+MAX_HEADER_BYTES = 1 << 20
+
+#: Ceiling on ``__metadata__``, as serialised JSON. Trainers write a key or two;
+#: anything larger is content the API would store and serve to validators.
+MAX_METADATA_BYTES = 4096
 
 #: Size of the little-endian u64 that precedes the header.
 PREFIX_BYTES = 8
@@ -114,6 +122,24 @@ def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return out
 
 
+def _no_lone_surrogates(value: object) -> None:
+    """Refuse a string that is not Unicode text (``"\\ud800"`` decodes to a lone
+    surrogate). Python's ``json`` accepts one; the reference loader does not,
+    so such a file would pass here and then fail to load on every validator."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise SafetensorsError("header holds a string that is not valid Unicode") from None
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _no_lone_surrogates(key)
+            _no_lone_surrogates(item)
+    elif isinstance(value, list):
+        for item in value:
+            _no_lone_surrogates(item)
+
+
 def _no_constants(token: str) -> object:
     raise SafetensorsError(f"header contains the non-JSON constant {token}")
 
@@ -148,8 +174,16 @@ def parse_layout(prefix: bytes, header: bytes, file_size: int) -> Layout:
         doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
     except json.JSONDecodeError as exc:
         raise SafetensorsError(f"header is not valid JSON: {exc.msg} at {exc.pos}") from None
+    except SafetensorsError:
+        raise
+    except (ValueError, RecursionError, MemoryError) as exc:
+        # An integer of thousands of digits (ValueError) or deep nesting
+        # (RecursionError) is hostile input, not a crash of the checker: it
+        # must end as a rejection like any other bad header.
+        raise SafetensorsError(f"header is not acceptable JSON: {type(exc).__name__}") from None
     if not isinstance(doc, dict):
         raise SafetensorsError("header is not a JSON object")
+    _no_lone_surrogates(doc)
 
     metadata: dict[str, str] = {}
     raw_meta = doc.pop(METADATA_KEY, None)
@@ -158,6 +192,8 @@ def parse_layout(prefix: bytes, header: bytes, file_size: int) -> Layout:
             isinstance(k, str) and isinstance(v, str) for k, v in raw_meta.items()
         ):
             raise SafetensorsError("__metadata__ must map strings to strings")
+        if len(json.dumps(raw_meta)) > MAX_METADATA_BYTES:
+            raise SafetensorsError(f"__metadata__ is larger than {MAX_METADATA_BYTES} bytes")
         metadata = dict(raw_meta)
 
     tensors: list[TensorEntry] = []
@@ -169,7 +205,7 @@ def parse_layout(prefix: bytes, header: bytes, file_size: int) -> Layout:
                 f"{name}: an entry must have exactly dtype, shape and data_offsets"
             )
         dtype = entry["dtype"]
-        if dtype not in DTYPE_SIZES:
+        if not isinstance(dtype, str) or dtype not in DTYPE_SIZES:
             raise SafetensorsError(f"{name}: unknown dtype {dtype!r}")
         shape = _shape(name, entry["shape"])
         offsets = entry["data_offsets"]

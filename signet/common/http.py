@@ -44,13 +44,20 @@ def fetch_bytes(url: str, *, timeout: float = 60.0) -> bytes:
         raise FetchError(f"{url} unreachable: {exc.reason}") from exc
 
 
-def download(url: str, dest: Path, *, max_bytes: int, timeout: float = 300.0) -> int:
+def download(url: str, dest: Path, *, max_bytes: int, timeout: float = 300.0,
+             schemes: tuple[str, ...] = ("https",)) -> int:
     """Stream the URL's body into ``dest``; return the byte count.
 
     Refuses a body longer than ``max_bytes`` without reading past it, and writes
     to ``dest`` only once the whole body has arrived: a broken download leaves
-    nothing behind that could be mistaken for the file.
+    nothing behind that could be mistaken for the file. Only ``schemes`` are
+    fetched, before and after redirects: the URLs come from the API's answers,
+    and a ``file:`` or plain ``http:`` one is never what it should send.
     """
+    from urllib.parse import urlsplit
+
+    if urlsplit(url).scheme not in schemes:
+        raise FetchError(f"refusing to fetch {_redacted(url)}: only {', '.join(schemes)} URLs")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(dest.name + ".part")
@@ -58,6 +65,8 @@ def download(url: str, dest: Path, *, max_bytes: int, timeout: float = 300.0) ->
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response, \
                 open(partial, "wb") as out:
+            if urlsplit(response.geturl()).scheme not in schemes:
+                raise FetchError(f"{_redacted(url)} redirected to a non-{'/'.join(schemes)} URL")
             while chunk := response.read(1 << 20):
                 written += len(chunk)
                 if written > max_bytes:

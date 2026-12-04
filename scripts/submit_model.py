@@ -9,10 +9,10 @@ per round. The command:
 
 1. checks the file against the round's architecture and limits (nothing is paid
    for a file the API would refuse);
-2. pays the round's fee from your coldkey: Signet alpha transferred to the
-   owner's fee coldkey on the fee hotkey. The fee is not refundable. By default
-   the alpha is taken from stake you hold on the fee hotkey itself; pass
-   --stake-from to take it from stake on another hotkey;
+2. pays the round's fee from your coldkey by burning Signet alpha
+   (``burn_alpha``): nobody receives it, and it is not refundable. By default
+   the alpha is burned from stake you hold on your mining hotkey; pass
+   --stake-from to burn stake you hold on another hotkey;
 3. asks the API for upload access, signed by your hotkey;
 4. uploads the file and waits for the API's signed receipt.
 
@@ -24,6 +24,7 @@ resumed rather than paid for twice.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -62,9 +63,12 @@ def main() -> int:
     parser.add_argument("--architecture",
                         help="architecture id; optional when the round accepts only one")
     parser.add_argument("--stake-from", dest="stake_from",
-                        help="hotkey your alpha is staked on (default: the fee hotkey)")
+                        help="hotkey your alpha is staked on (default: the mining hotkey)")
     parser.add_argument("--payment",
                         help="use this earlier payment, as <block>-<extrinsic index>")
+    parser.add_argument("--network", default=os.environ.get("SIGNET_NETWORK", "finney"),
+                        help="chain to pay the fee on: a network name or a websocket URL you "
+                             "trust (default: $SIGNET_NETWORK or finney). Never taken from the API")
     parser.add_argument("--yes", action="store_true", help="pay without asking")
     parser.add_argument("--wait-minutes", type=float, default=30.0,
                         help="how long to wait for the API's decision (default 30)")
@@ -83,9 +87,9 @@ def main() -> int:
 
     with ApiClient(args.api_url, signer=wallet.signer, api_hotkey=args.api_hotkey) as api:
         try:
-            info = api.info()
-            payment = resolve_payment(args.payment, str(info["network"]))
-            deps = F.Deps(api=api, connect_chain=connect, upload=_upload, confirm=confirm)
+            payment = resolve_payment(args.payment, args.network)
+            deps = F.Deps(api=api, connect_chain=connect, upload=_upload, confirm=confirm,
+                          network=args.network)
             view = F.submit(
                 deps=deps, wallet=wallet, weights=args.weights, architecture=args.architecture,
                 source_hotkey=args.stake_from, payment_override=payment,

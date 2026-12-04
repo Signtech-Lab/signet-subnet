@@ -46,10 +46,11 @@ def test_the_usage_line_names_the_command_not_the_file(capsys):
     assert "usage: signet miner submit" in capsys.readouterr().out
 
 
-def test_arguments_reach_the_script(capsys):
+def test_arguments_reach_the_script(capsys, tmp_path):
     """A dropped argument would surface as a default silently taking effect."""
-    assert cli.main(["validator", "provision", "--profile", "no-such-profile", "--check"]) == 1
-    assert "no-such-profile" in capsys.readouterr().out
+    assert cli.main(["validator", "score", "--round", "987654",
+                     "--state-dir", str(tmp_path)]) == 2
+    assert "round 987654" in capsys.readouterr().err
 
 
 def test_an_unknown_group_or_command_is_refused(capsys):

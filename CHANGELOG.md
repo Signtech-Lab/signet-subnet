@@ -1,14 +1,174 @@
 # Changelog
 
-The number that matters to a miner is the **spec version**, not the package
-version. It is committed on chain with every submission, and a validator running
-spec *N* will not accept a manifest built for spec *N-1*. A spec bump is
-therefore a breaking change by definition: work built against the previous spec
-has to be resubmitted, not migrated.
+The number that matters is the **spec version**, not the package version. It is
+`__spec_version__` in `signet/__init__.py`, and validators send it as the version
+key with their weights. Every validator must run the same rules to pick the same
+winner, so a spec bump is a breaking change by definition: validators upgrade
+before the round it applies to, and miners train against the architecture and
+scoring it names.
 
-Package version lives in `pyproject.toml`; spec version in `signet/__init__.py`
-as `__spec_version__`; the manifest schema in
-`constants.MANIFEST_SCHEMA_VERSION`.
+Package version lives in `pyproject.toml`. Entries below Spec 9 describe
+mechanisms that have since been removed; they are kept as history.
+
+## Spec 9: one fixed architecture, MetricX-24, one winner per round
+
+**Breaking for everyone.** The evaluation side is rebuilt around the owner's API
+and one architecture the network fixes. Nothing a miner submitted under spec 8
+can be scored under spec 9.
+
+**One architecture, run by the network's code.** Every submission is weights for
+`signet-shubert-byt5-v1`: a SHuBERT-style sign encoder (DINOv2 face and hand
+features plus upper-body pose, 12 post-LN layers at 768) feeding ByT5-Base
+through a linear adapter. 670,159,900 parameters in 468 stored tensors; the spec
+is `signet/submission/architectures/signet-shubert-byt5-v1.json`. Validators
+build the model themselves (`signet.model`), load the miner's file strictly as
+float32, and decode greedily, batch 1, up to `max_translation_bytes`. No miner
+code runs anywhere, so there is no sandbox, no runtime environment to provision
+and nothing to isolate.
+
+**Features are the network's.** `signet.features` turns a clip into the model's
+input: 15 fps, at most 600 frames, MediaPipe pose, hand and face landmarkers in
+IMAGE mode on the CPU, SHuBERT-style 224-pixel crops through DINOv2 ViT-S/14,
+normalised pose, stored as float16. The five extractor files are pinned in
+`FEATURE_FILES_SHA256` and downloaded with `signet validator extractors`.
+Validators extract once per round from the clips; miners run the same code on
+their training video with `signet miner features`.
+
+**Starting weights and training.** `signet miner init` optionally builds
+starting weights deterministically from SHuBERT's pretrained encoder and
+ByT5-Base (both pinned by revision and SHA-256) and a seeded adapter.
+`signet miner train` is a reference fine-tuning loop on extracted features.
+Validators need no reference model and never read this file.
+
+**Evaluation data from the owner's API.** Each round is evaluated on clips the owner
+chooses. The API publishes a commitment to them while
+the round is open, and releases a signed bundle of the clips and their English
+to validators after the close and a sync period. `signet validator sync` checks
+the release signature, the commitment it recorded during the round, the
+manifest, every clip and the whole bundle. A round whose data is never released
+is void and changes no weights.
+
+**Scoring.** Per clip,
+`q = SCORE_W_METRICX x 4 x (25 - MetricX-24) + SCORE_W_CHRF x chrF`, with
+MetricX-24 hybrid XXL in bf16, reference only. Clip gates (empty, too short, too
+long, a looped phrase) score 0; a model with the same output on too many clips is
+out. A model's score is its mean `q`, rounded. Before any model runs,
+duplicates within the round and past rounds' winners (same file or same content
+hash), files off the spec and non-finite values are ruled out. Each
+model has a wall-clock limit for loading plus every clip; feature extraction is
+outside it. Failures of the validator's own machine abstain the round instead of
+charging the miner.
+
+**One winner per round.** The highest valid score wins; scores within the tie
+epsilon go to the earliest receipt. The winner gets `1 - burn_rate` of the miner
+weight and `burn_uid` (the owner's UID, checked against the metagraph before any
+weight is sent) the rest, or all of it with no winner. Only the round's own
+submissions compete.
+
+**Every tunable value is an owner setting.** The time limit, translation cap,
+metric weight, gates, minimum winning score, tie epsilon, burn rate and burn
+UID, the decimal places, the largest weight magnitude, the Unicode version, the
+MetricX checkpoint, tokenizer, input length and file pins, chrF's parameters,
+and the evaluation data (dataset, splits, pool hash, clip count and filters,
+commit lead, release delay, decision margin, void deadline, bundle size and
+link lifetimes) are fields of the API's settings (`signet-settings/3`),
+changed on the dashboard's owner page. The version in force when a round opens
+is frozen for it, signed by the API (`signet-round-settings/1`), and checked
+against the bounds by every validator; the owner's job prepares the round's
+clips with the same version. Version 1 documents read as the defaults; version 2
+documents drop their fee accounts and read every later field at its default.
+Only the round length, the feature extractors' pins and the formula stay
+constants. Validators still set no weights when `burn_uid` is not the subnet
+owner's UID.
+
+**The fee is burned.** A miner pays by burning `fee_alpha_rao` of its coldkey's
+alpha with `burn_alpha` (from the mining hotkey's stake by default,
+`--stake-from` for another), and the API proves it from the extrinsic's
+`AlphaBurned` events. Nobody receives the fee, the owner holds no fee account,
+and `fee_hotkey`/`fee_coldkey` are gone from the settings.
+
+**Validator whitelist.** A round's models and its evaluation bundle go only to
+hotkeys on the owner's whitelist (managed on the dashboard, `/owner/validators`)
+and to admin hotkeys; anyone else gets `403 not_whitelisted`. A permit alone no
+longer downloads anything. Decisions for copying validators go to whitelisted
+hotkeys and permit holders.
+
+**The validator loop.** `signet validator run` syncs, scores the newest synced
+round, and sets weights from the newest non-void result, re-setting them every
+`--weights-interval` blocks and between models of a long evaluation. A round
+that fails here is retried and passed by the next one; a stale result (a
+non-void round missed) sets nothing; older rounds' models and clips are
+deleted; nothing a pass runs into ends the process. It refuses to start
+without a pinned MetricX (`signet validator metricx`), the pinned extractor
+files (and a MediaPipe that starts), and a CUDA GPU. `METRICX_FILES_SHA256` is
+empty in this release, so no validator can score until the owner pins it.
+
+**Past winners are one signed list.** With each round's models the API sends
+`signet-past-winners/1`: every earlier round's winner, file hash and content
+hash, per the reference validator's decisions published before the round's
+models were final. Every validator rules out resubmitted winners against it,
+instead of against its own history, so validators that missed a round still
+agree. Only the reference validator (`--publish-results`) catches up missed
+rounds (`--catch-up`).
+
+**Hardening from the pre-launch review.** A safetensors header built to crash
+the parser (huge integers, deep nesting, non-string dtypes) is a `bad_header`,
+and metadata is capped at 4 KiB. The API pins each upload's ETag at completion
+and copies only that object (`changed_after_completion` otherwise), decides
+every upload before the release (`not_checked`, `check_failed`), and serves a
+round's models from two minutes after the completion deadline. The miner CLI
+pays on its own `--network`, never the API's, and stops offering a payment the
+API refused for good. Validator downloads are `https` only, and API network
+errors are `ApiError("unreachable")`, never a crash. Signed requests may be up
+to 30 s ahead of the API's clock (the SDK default was 2 s).
+
+**Scoring hardening from the model-pipeline review.** Two clip rules close
+measured ways to score without translating. An output containing MetricX's own
+input labels (`source:`, `candidate:`, `reference:`) scores 0
+(`metric_labels`): appending `reference: <itself>` raised a poor translation by
+about 11 points on MetricX-24 Large. An output must score higher against its own
+reference than against each of `grounding_distractors` (new setting, default 3,
+0 = off) other clips' references, or the clip scores 0 (`not_grounded`): a
+fluent generic sentence beat topical but wrong translations by about 16 points
+before this. Decoding stops at the first token that is not a byte, so run time
+follows output length and cannot be tuned to the limit. Weights are checked as
+float32: an F64 value beyond float32's range is non-finite, and a magnitude
+above `max_abs_weight` (default 10,000) or a subnormal is `extreme_weights`; `signet
+miner check` now reads the values too. Validators abstain unless Python's
+Unicode is the round's `unicode_version` (Python 3.12's by default). A NaN from MetricX counts as 25.
+`max_translation_bytes` is capped at 512 so MetricX always sees the reference.
+Feature extraction runs with TF32 off for miners too. The features extra
+depends on `opencv-contrib-python` (what MediaPipe requires) rather than a
+second, headless OpenCV. A safetensors header with a string that is not
+Unicode is refused at upload, as the loader would refuse it.
+
+**Copying validators.** `signet validator copy` sets weights from round
+decisions the owner's reference validator publishes (`--publish-results`),
+signed by the API hotkey; it needs the base install only, no GPU. The API takes
+summaries only from `SIGNET_REFERENCE_VALIDATORS` and whitelisted hotkeys the
+owner allowed to publish, and checks them against the round's accepted models
+and signed burn rate and burn UID.
+
+**Install.** Extras are now `scoring`, `model`, `features`, `metricx`, `r2`,
+`miner`, `validator` and `dev`. Validators install with
+`pip install -e ".[validator]" -c constraints.txt`.
+
+**Removed:** on-chain manifest commitments; miners shipping code or containers;
+runtime profiles and `signet validator provision`; the sandbox executor; the
+private held-out corpus, its canary slice and the grounding-ratio gate; the
+BLEURT/chrF/BLEU composite with its translation and generalization terms; the
+paired-bootstrap leadership rule; the 25% qualifying pool and 75% top-10
+emissions; published audit bundles (`signet audit verify`) and incident records;
+`reference_model/` and `signet.pose`; `signet miner eval`,
+`signet validator rehearse`, `signet validator corpus` and `signet owner pool`;
+the VRAM budget and wall-clock ratio constants.
+
+**Why.** With a fixed architecture, nothing executable comes from a miner, and
+every model costs a validator the same bounded time. MetricX-24 replaces BLEURT because it was
+trained to punish empty, unrelated and repeated output and runs on a reference
+without a source text; chrF stays in the score as a second, non-learned signal.
+A private corpus was not available; the honest limits of scoring on public data
+are stated in `docs/design.md` and `docs/protocol.md`.
 
 ## Submissions go through the owner's API
 

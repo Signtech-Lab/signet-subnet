@@ -1,8 +1,9 @@
 """Chain-facing logic that does not need a chain.
 
-The parts worth testing here are the ones where a mistake silently pays the
-wrong person: mapping hotkeys to uids across a deregistration, and deciding
-where the emissions nobody earned go.
+What is worth testing without one: that the metagraph is read into the shape
+the validator's weight setting relies on (the owner's UID found from the
+owner's hotkey, never assumed), and that the SDK names this module calls exist
+on the installed SDK.
 """
 
 from __future__ import annotations
@@ -10,209 +11,55 @@ from __future__ import annotations
 import inspect
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from signet.common.chain import (
-    MetagraphView,
-    NeuronView,
-    SubmissionRecord,
-    resolve_weight_vector,
-)
-from signet.common.commitments import Commitment
+from signet.common.chain import MetagraphView, NeuronView, fetch_metagraph
 
 
 def metagraph(hotkeys: list[str], owner: str = "owner") -> MetagraphView:
-    neurons = [
-        NeuronView(uid=i, hotkey=hk)
-        for i, hk in enumerate([owner, *hotkeys])
-    ]
-    return MetagraphView(
-        netuid=1, block=100, owner_hotkey=owner, neurons=neurons, submissions=[]
-    )
+    neurons = [NeuronView(uid=i, hotkey=hk) for i, hk in enumerate([owner, *hotkeys])]
+    return MetagraphView(netuid=1, block=100, owner_hotkey=owner, neurons=neurons)
 
 
-class TestWeightResolution:
-    def test_maps_hotkeys_to_uids(self):
+class TestMetagraphView:
+    def test_uids_come_from_hotkeys(self):
         view = metagraph(["alice", "bob"])
-        uids, values = resolve_weight_vector({"alice": 0.5, "bob": 0.3}, view)
-        assert dict(zip(uids, values, strict=True))[view.uid_of("alice")] == pytest.approx(0.5)
+        assert view.uid_of("bob") == 2
+        assert view.uid_of("carol") is None
+        assert view.hotkeys() == ["owner", "alice", "bob"]
 
-    def test_deregistered_hotkey_is_dropped_not_reassigned(self):
-        # Its uid may now belong to a new registrant. Paying them for a
-        # predecessor's work is worse than paying nobody.
-        view = metagraph(["alice"])
-        uids, values = resolve_weight_vector({"alice": 0.4, "ghost": 0.4}, view)
-        assert view.uid_of("alice") in uids
-        assert len([u for u in uids if u != view.owner_uid()]) == 1
+    def test_the_owner_uid_is_wherever_the_owner_hotkey_is(self):
+        view = MetagraphView(netuid=1, block=1, owner_hotkey="owner",
+                             neurons=[NeuronView(0, "squatter"), NeuronView(5, "owner")])
+        assert view.owner_uid() == 5
 
-    def test_shortfall_burns_to_the_owner(self):
-        view = metagraph(["alice"])
-        uids, values = resolve_weight_vector({"alice": 0.4}, view)
-        assert sum(values) == pytest.approx(1.0)
-        assert values[uids.index(view.owner_uid())] == pytest.approx(0.6)
-
-    def test_burn_merges_when_owner_also_mined(self):
-        view = metagraph(["alice"])
-        uids, values = resolve_weight_vector({"alice": 0.3, "owner": 0.2}, view)
-        assert uids.count(view.owner_uid()) == 1
-        assert sum(values) == pytest.approx(1.0)
-        assert values[uids.index(view.owner_uid())] == pytest.approx(0.7)
-
-    def test_full_round_burns_nothing(self):
-        view = metagraph([f"m{i}" for i in range(10)])
-        weights = {f"m{i}": 0.1 for i in range(10)}
-        uids, values = resolve_weight_vector(weights, view)
-        assert sum(values) == pytest.approx(1.0)
-        assert view.owner_uid() not in uids
-
-    def test_zero_weights_are_omitted(self):
-        view = metagraph(["alice", "bob"])
-        uids, _ = resolve_weight_vector({"alice": 0.5, "bob": 0.0}, view)
-        assert view.uid_of("bob") not in uids
-
-    def test_missing_owner_abstains_rather_than_renormalise(self):
-        # A short vector would be renormalised by the chain across the paid
-        # miners, which is the redistribution the emission design forbids, and
-        # inventing a burn target would hand the remainder to an arbitrary
-        # neuron. With nowhere to burn, no weights are set.
-        view = metagraph(["alice"], owner="not-registered")
-        view.neurons = [n for n in view.neurons if n.hotkey != "not-registered"]
-        uids, values = resolve_weight_vector({"alice": 0.4}, view)
-        assert uids == [] and values == []
-
-    def test_no_shortfall_needs_no_owner(self):
-        view = metagraph(["alice"], owner="not-registered")
-        view.neurons = [n for n in view.neurons if n.hotkey != "not-registered"]
-        uids, values = resolve_weight_vector({"alice": 1.0}, view)
-        assert len(uids) == 1 and sum(values) == pytest.approx(1.0)
+    def test_no_owner_uid_when_the_owner_is_not_registered(self):
+        view = MetagraphView(netuid=1, block=1, owner_hotkey="owner",
+                             neurons=[NeuronView(0, "squatter")])
+        assert view.owner_uid() is None
 
 
-class TestSubmissionBinding:
-    def test_record_carries_the_committing_hotkey(self):
-        # The validator refuses a manifest whose declared hotkey differs from
-        # the one that committed it, so the two must travel together.
-        record = SubmissionRecord(
-            hotkey="alice",
-            uid=3,
-            block=99,
-            commitment=Commitment(digest="a" * 64, uri="hf:alice/m/manifest.json"),
-        )
-        assert record.hotkey == "alice"
-        assert record.commitment.digest == "a" * 64
+class TestFetchMetagraph:
+    def subtensor(self, neurons, owner="owner", block=1234):
+        graph = SimpleNamespace(block=block, owner_hotkey=owner, neurons=neurons)
+        subnets = SimpleNamespace(metagraph=lambda netuid: graph)
+        return SimpleNamespace(subnets=subnets)
 
+    def test_reads_uids_hotkeys_permits_and_owner(self):
+        neurons = [SimpleNamespace(uid=0, hotkey="owner", validator_permit=True),
+                   SimpleNamespace(uid=1, hotkey="alice", validator_permit=False)]
+        view = fetch_metagraph(self.subtensor(neurons), 7)
+        assert (view.netuid, view.block, view.owner_hotkey) == (7, 1234, "owner")
+        assert view.neurons == [NeuronView(0, "owner", True), NeuronView(1, "alice", False)]
+        assert view.owner_uid() == 0
 
-class TestModelReference:
-    """The submission is a model repository, and its loader is part of it."""
-
-    def _ref(self, **changes):
-        from signet.common import constants as C
-        from signet.common.schemas import ModelRef
-
-        obj = {
-            "provider": "r2",
-            "repo": "5FteamHotkey/signet-model",
-            "revision": "v1",
-            "files_sha256": {"model.safetensors": "cd" * 32, "signet_model.py": "ef" * 32},
-            "entry": "signet_model:Model",
-            "runtime": C.DEFAULT_RUNTIME,
-        }
-        obj.update(changes)
-        return ModelRef.parse(obj)
-
-    def test_entry_and_runtime_default(self):
-        from signet.common import constants as C
-
-        ref = self._ref()
-        assert ref.entry == C.MODEL_ENTRY_DEFAULT
-        assert ref.runtime in C.RUNTIME_PROFILES
-
-    def test_entry_module_must_be_hashed(self):
-        from signet.common.schemas import SchemaError
-
-        with pytest.raises(SchemaError):
-            self._ref(files_sha256={"model.safetensors": "cd" * 32})
-
-    def test_runtime_must_be_offered_by_the_network(self):
-        from signet.common.schemas import SchemaError
-
-        with pytest.raises(SchemaError):
-            self._ref(runtime="whatever-i-built")
-
-
-class TestCommitmentPath:
-    """The document that goes on chain must survive a round trip.
-
-    Manifest.parse is exercised everywhere; to_dict was not, and a schema
-    change that missed it broke every miner's commit and every validator's
-    round while the whole suite stayed green.
-    """
-
-    def _manifest(self, **changes):
-        from signet.common import constants as C
-        from signet.common.schemas import Manifest
-
-        model = {
-            "provider": "r2",
-            "repo": "5FteamHotkey/signet-model",
-            "revision": "v1",
-            "files_sha256": {"model.safetensors": "cd" * 32, "signet_model.py": "ef" * 32},
-            "entry": "signet_model:Model",
-            "runtime": C.DEFAULT_RUNTIME,
-        }
-        model.update(changes)
-        return Manifest.parse({
-            "schema_version": C.MANIFEST_SCHEMA_VERSION,
-            "hotkey": "5F" + "x" * 46,
-            "model": model,
-            "declaration": {
-                "total_parameters": 610_000_000, "trainable_parameters": 0,
-                "architecture_family": "pose-encoder+mt5",
-                "base_model_provenance": "google/mt5-base", "precision": "bf16",
-            },
-            "declared_seed": 42,
-        })
-
-    def test_to_dict_round_trips_through_parse(self):
-        import json
-
-        from signet.common.hashing import manifest_digest
-        from signet.common.schemas import Manifest
-
-        m = self._manifest()
-        again = Manifest.parse(json.loads(json.dumps(m.to_dict())))
-        assert manifest_digest(m) == manifest_digest(again)
-
-    def test_entry_and_runtime_are_committed(self):
-        # Both decide what code runs. Left out of the digest, either could be
-        # swapped after the round froze without invalidating the commitment.
-        from signet.common.hashing import manifest_digest
-
-        base = manifest_digest(self._manifest())
-        swapped_entry = self._manifest(
-            entry="other_module:Model",
-            files_sha256={"model.safetensors": "cd" * 32, "signet_model.py": "ef" * 32,
-                          "other_module.py": "ab" * 32},
-        )
-        assert manifest_digest(swapped_entry) != base
-        assert base != manifest_digest(
-            self._manifest(files_sha256={"model.safetensors": "11" * 32,
-                                         "signet_model.py": "ef" * 32})
-        )
-
-    def test_an_unoffered_runtime_never_reaches_the_digest(self):
-        from signet.common.schemas import SchemaError
-
-        with pytest.raises(SchemaError):
-            self._manifest(runtime="something-we-do-not-run")
-
-
-    def test_declared_paths_stay_inside_the_artifact(self):
-        from signet.common.schemas import SchemaError
-
-        for bad in ("../escape.bin", "/etc/passwd"):
-            with pytest.raises(SchemaError):
-                self._manifest(files_sha256={"signet_model.py": "ef" * 32, bad: "cd" * 32})
+    def test_a_missing_owner_reads_as_none_not_as_uid_zero(self):
+        neurons = [SimpleNamespace(uid=0, hotkey="someone", validator_permit=False)]
+        view = fetch_metagraph(self.subtensor(neurons, owner=None), 7)
+        assert view.owner_hotkey == ""
+        assert view.owner_uid() is None
 
 
 class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
@@ -257,21 +104,13 @@ class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
         assert hasattr(namespaces.NAMESPACES["subnets"], "metagraph")
 
     def test_the_metagraph_carries_the_fields_the_module_reads_off_it(self):
-        """Both readers take the whole round from one call, which only works
-        while the commitments really do come back inline with the neurons. If a
-        later SDK moves them behind a per-uid read, this says so here instead of
-        as an empty round on a live validator."""
         namespaces = pytest.importorskip("bittensor.namespaces")
-        for field in ("block", "owner_hotkey", "neurons", "commitments"):
+        for field in ("block", "owner_hotkey", "neurons"):
             assert field in namespaces.Metagraph.__annotations__, (
                 f"fetch_metagraph reads metagraph.{field}, absent from this SDK"
             )
-        for field in ("uid", "hotkey", "total_stake", "validator_permit"):
+        for field in ("uid", "hotkey", "validator_permit"):
             assert field in namespaces.Neuron.__annotations__
-        for field in ("data", "block"):
-            assert field in namespaces.NeuronCommitment.__annotations__, (
-                f"the commitment readers use record.{field}, absent from this SDK"
-            )
 
     def test_the_result_fields_the_module_reads_are_real(self):
         """`success`, `message` and `error` are read off every write result."""
@@ -285,22 +124,6 @@ class TestTheSDKSurfaceIsRealAndLivesInOnePlace:
         parameters = inspect.signature(bt.SetWeights.__init__).parameters
         for name in ("netuid", "uids", "weights", "version_key"):
             assert name in parameters, f"submit_weights passes SetWeights({name}=...)"
-
-    def test_the_metagraph_read_includes_commitments_by_default(self):
-        """Both readers take the whole round from one call. If commitments stopped
-        being inline, a round would silently see no submissions at all."""
-        namespaces = pytest.importorskip("bittensor.namespaces")
-        parameters = inspect.signature(namespaces.NAMESPACES["subnets"].metagraph).parameters
-        assert "commitments" in parameters
-        assert parameters["commitments"].default is True
-
-    def test_the_commitments_call_the_module_composes_exists(self):
-        """There is no `set_commitment` intent, so the call is composed by hand
-        from the generated metadata. That is exactly the kind of thing that goes
-        stale silently across an SDK bump."""
-        calls = pytest.importorskip("bittensor._generated").calls
-        assert hasattr(calls, "Commitments")
-        assert hasattr(calls.Commitments, "set_commitment")
 
     def test_nothing_outside_this_module_talks_to_the_sdk(self):
         """One module knows the SDK's shape. A second copy of that knowledge is a

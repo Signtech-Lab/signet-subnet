@@ -1,22 +1,20 @@
 """Signet: the sign-language translation subnet.
 
-Miners train sign-language translation models and publish frozen artifacts.
-Validators fetch those artifacts, execute them offline on private held-out
-footage with networking disabled, score the English they produce, and set
-weights on-chain. Nothing is served by a miner at scoring time.
+Miners fine-tune one fixed ASL-to-English architecture and submit a weights
+file to the owner's API each day. Validators run every model of the day on
+that round's clips, score the English, and set weights to the winner. Nothing
+is served by a miner, and no miner code ever runs.
 
-Module layering, enforced by ``tests/unit/test_layering.py``:
+Modules, light to heavy (``tests/unit/test_layering.py`` keeps the light ones
+free of torch, MediaPipe and OpenCV):
 
-    common     protocol constants, schemas, hashing, commitments. Depends on nothing.
-    pose       a keypoint extractor the runtime ships; not a scored output.
-    scoring    metrics, gates, aggregation, emissions. Pure functions over schemas.
-    holdout    private corpus selection and rotation.
-    validator  fetch, verify, execute, score, set weights.
-    miner      build and commit a submission.
-
-``common``, ``scoring`` and ``miner`` import no heavy tensor or vision stack, so
-a miner can build and commit a submission, and anyone can re-score a published
-round, without installing torch or MediaPipe.
+    common      constants, hashing, chain access, logging.
+    submission  weights-file checks, architecture specs, owner settings, the
+                API protocol and the miner's submit flow.
+    evaldata    a validator's sync of each round's models and evaluation clips.
+    evaluation  scoring a synced round: duplicates, inference, metrics, the winner.
+    model       the architecture, optional starting weights, the reference trainer.
+    features    video -> the architecture's input features (MediaPipe, DINOv2).
 """
 
 from __future__ import annotations
@@ -24,10 +22,10 @@ from __future__ import annotations
 #: Package version. Cosmetic; not consensus-relevant.
 __version__ = "0.1.0"
 
-#: Consensus version. Every neuron that participates in a round must agree on
-#: this. Bumping it signals an incompatible change to the submission contract,
-#: the scoring specification, or the commitment payload grammar, and requires a
-#: coordinated network upgrade.
-__spec_version__ = 8
+#: Consensus version, sent as the weights' version key. Every validator must
+#: agree on it. Bumping it signals an incompatible change to the architecture,
+#: the features or the scoring, and requires a coordinated network upgrade.
+#: 9: fixed architecture, validator-side features, MetricX-24 + chrF scoring.
+__spec_version__ = 9
 
 __all__ = ["__version__", "__spec_version__"]

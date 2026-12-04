@@ -1,8 +1,8 @@
 """Import layering.
 
-The package claims that a miner can build and commit a submission, and that
-anyone can re-score a published round, without installing torch, MediaPipe or
-OpenCV. That claim is load-bearing (it is why the base dependency set is three
+The package claims that a miner can check and submit a weights file, and that
+a validator can sync rounds and talk to the chain, without installing torch,
+MediaPipe or OpenCV. That claim is load-bearing (it is why the base dependency set is three
 small packages instead of a multi-gigabyte tensor stack) and it decays silently
 the moment someone adds a convenient top-level import.
 
@@ -20,21 +20,13 @@ import pytest
 
 #: Modules that must never pull in a tensor, vision or video dependency.
 LIGHT_MODULES = [
+    "signet.cli",
     "signet.common.constants",
-    "signet.common.schemas",
     "signet.common.hashing",
-    "signet.common.commitments",
-    "signet.common.config",
+    "signet.common.http",
     "signet.common.logging",
     "signet.common.chain",
-    "signet.scoring.metrics",
-    "signet.pose.layout",
-    "signet.scoring.grounding",
-    "signet.scoring.gates",
-    "signet.scoring.aggregate",
-    "signet.scoring.bootstrap",
-    "signet.scoring.emissions",
-    "signet.holdout.corpus",
+    "signet.common.torch_checkpoint",
     "signet.submission.safetensors",
     "signet.submission.architecture",
     "signet.submission.settings",
@@ -49,6 +41,20 @@ LIGHT_MODULES = [
     "signet.submission.cli_common",
     "signet.evaldata.bundle",
     "signet.evaldata.sync",
+    "signet.evaluation.text",
+    "signet.evaluation.scores",
+    "signet.evaluation.winner",
+    "signet.evaluation.policy",
+    "signet.evaluation.metricx",
+    "signet.evaluation.inference",
+    "signet.evaluation.round",
+    # The validator's loop and the runtime import the model stack only when a
+    # round is actually run, so `--help` and the API paths stay light.
+    "signet.model.config",
+    "signet.model.recipe",
+    "signet.model.runtime",
+    "signet.features.assets",
+    "neurons.validator",
 ]
 
 HEAVY = {"torch", "mediapipe", "cv2", "transformers", "numpy", "bittensor",

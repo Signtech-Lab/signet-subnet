@@ -1,0 +1,1687 @@
+{
+ "description": "SHuBERT-style sign encoder (DINOv2 face/hand crops + upper-body pose, 12x768) -> linear adapter -> ByT5-Base; inputs from signet.features",
+ "format": "signet-architecture/1",
+ "id": "signet-shubert-byt5-v1",
+ "tensors": {
+  "adapter.bias": [
+   1536
+  ],
+  "adapter.weight": [
+   1536,
+   768
+  ],
+  "sign.body_posture_proj.bias": [
+   256
+  ],
+  "sign.body_posture_proj.weight": [
+   256,
+   14
+  ],
+  "sign.encoder.layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.0.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.0.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.0.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.0.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.0.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.0.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.1.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.1.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.1.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.1.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.1.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.1.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.10.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.10.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.10.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.10.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.10.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.10.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.11.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.11.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.11.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.11.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.11.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.11.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.2.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.2.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.2.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.2.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.2.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.2.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.3.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.3.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.3.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.3.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.3.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.3.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.4.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.4.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.4.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.4.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.4.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.4.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.5.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.5.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.5.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.5.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.5.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.5.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.6.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.6.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.6.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.6.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.6.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.6.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.7.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.7.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.7.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.7.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.7.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.7.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.8.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.8.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.8.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.8.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.8.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.8.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.9.fc1.bias": [
+   3072
+  ],
+  "sign.encoder.layers.9.fc1.weight": [
+   3072,
+   768
+  ],
+  "sign.encoder.layers.9.fc2.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.fc2.weight": [
+   768,
+   3072
+  ],
+  "sign.encoder.layers.9.final_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.final_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.k_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.k_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.out_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.out_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.q_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.q_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.v_proj.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn.v_proj.weight": [
+   768,
+   768
+  ],
+  "sign.encoder.layers.9.self_attn_layer_norm.bias": [
+   768
+  ],
+  "sign.encoder.layers.9.self_attn_layer_norm.weight": [
+   768
+  ],
+  "sign.encoder.pos_conv.bias": [
+   768
+  ],
+  "sign.encoder.pos_conv.weight": [
+   768,
+   48,
+   32
+  ],
+  "sign.face_proj.bias": [
+   256
+  ],
+  "sign.face_proj.weight": [
+   256,
+   384
+  ],
+  "sign.layer_norm_body.bias": [
+   14
+  ],
+  "sign.layer_norm_body.weight": [
+   14
+  ],
+  "sign.layer_norm_face.bias": [
+   384
+  ],
+  "sign.layer_norm_face.weight": [
+   384
+  ],
+  "sign.layer_norm_lhand.bias": [
+   384
+  ],
+  "sign.layer_norm_lhand.weight": [
+   384
+  ],
+  "sign.layer_norm_rhand.bias": [
+   384
+  ],
+  "sign.layer_norm_rhand.weight": [
+   384
+  ],
+  "sign.left_hand_proj.bias": [
+   256
+  ],
+  "sign.left_hand_proj.weight": [
+   256,
+   384
+  ],
+  "sign.post_extract_proj.bias": [
+   768
+  ],
+  "sign.post_extract_proj.weight": [
+   768,
+   1024
+  ],
+  "sign.right_hand_proj.bias": [
+   256
+  ],
+  "sign.right_hand_proj.weight": [
+   256,
+   384
+  ],
+  "t5.decoder.block.0.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.0.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight": [
+   32,
+   12
+  ],
+  "t5.decoder.block.0.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.0.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.0.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.0.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.0.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.0.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.0.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.0.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.1.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.1.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.1.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.1.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.1.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.1.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.1.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.1.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.1.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.2.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.2.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.2.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.2.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.2.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.2.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.2.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.2.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.2.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.3.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.3.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.3.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.3.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.3.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.3.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.3.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.3.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.3.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.4.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.4.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.4.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.4.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.4.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.4.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.4.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.4.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.4.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.5.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.5.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.5.layer.1.EncDecAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.1.EncDecAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.decoder.block.5.layer.1.EncDecAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.1.EncDecAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.decoder.block.5.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.block.5.layer.2.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.5.layer.2.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.decoder.block.5.layer.2.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.decoder.block.5.layer.2.layer_norm.weight": [
+   1536
+  ],
+  "t5.decoder.final_layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.0.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.0.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.0.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight": [
+   32,
+   12
+  ],
+  "t5.encoder.block.0.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.0.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.0.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.0.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.0.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.0.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.1.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.1.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.1.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.1.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.1.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.1.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.1.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.1.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.1.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.10.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.10.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.10.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.10.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.10.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.10.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.10.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.10.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.10.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.11.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.11.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.11.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.11.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.11.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.11.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.11.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.11.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.11.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.12.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.12.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.12.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.12.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.12.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.12.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.12.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.12.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.12.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.13.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.13.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.13.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.13.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.13.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.13.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.13.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.13.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.13.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.14.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.14.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.14.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.14.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.14.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.14.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.14.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.14.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.14.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.15.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.15.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.15.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.15.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.15.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.15.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.15.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.15.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.15.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.16.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.16.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.16.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.16.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.16.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.16.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.16.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.16.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.16.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.17.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.17.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.17.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.17.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.17.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.17.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.17.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.17.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.17.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.2.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.2.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.2.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.2.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.2.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.2.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.2.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.2.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.2.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.3.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.3.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.3.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.3.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.3.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.3.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.3.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.3.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.3.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.4.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.4.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.4.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.4.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.4.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.4.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.4.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.4.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.4.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.5.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.5.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.5.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.5.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.5.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.5.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.5.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.5.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.5.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.6.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.6.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.6.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.6.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.6.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.6.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.6.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.6.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.6.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.7.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.7.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.7.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.7.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.7.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.7.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.7.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.7.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.7.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.8.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.8.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.8.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.8.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.8.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.8.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.8.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.8.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.8.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.9.layer.0.SelfAttention.k.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.9.layer.0.SelfAttention.o.weight": [
+   1536,
+   768
+  ],
+  "t5.encoder.block.9.layer.0.SelfAttention.q.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.9.layer.0.SelfAttention.v.weight": [
+   768,
+   1536
+  ],
+  "t5.encoder.block.9.layer.0.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.block.9.layer.1.DenseReluDense.wi_0.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.9.layer.1.DenseReluDense.wi_1.weight": [
+   3968,
+   1536
+  ],
+  "t5.encoder.block.9.layer.1.DenseReluDense.wo.weight": [
+   1536,
+   3968
+  ],
+  "t5.encoder.block.9.layer.1.layer_norm.weight": [
+   1536
+  ],
+  "t5.encoder.final_layer_norm.weight": [
+   1536
+  ],
+  "t5.lm_head.weight": [
+   384,
+   1536
+  ],
+  "t5.shared.weight": [
+   384,
+   1536
+  ]
+ }
+}

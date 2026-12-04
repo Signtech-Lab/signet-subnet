@@ -1,27 +1,25 @@
 """One command for everything a miner, a validator or the owner runs.
 
-Before this there were two entry points and eleven scripts, and knowing which to
-run meant reading the directory. The work is the same; this is the front door.
+    signet miner init       build starting weights from SHuBERT and ByT5 (optional)
+    signet miner features   turn sign videos into the model's input features
+    signet miner train      fine-tune the architecture on extracted features
+    signet miner check      check a weights file the way the API will
+    signet miner submit     pay the fee, upload, and get a signed receipt
+    signet miner status     show your submission for a round
 
-    signet miner check     check a weights file the way the API will
-    signet miner submit    pay the fee, upload, and get a signed receipt
-    signet miner status    show your submission for a round
-    signet miner eval      score yourself on clips you control
-
-    signet validator run        score rounds and set weights
-    signet validator provision  install the runtime submissions execute in
-    signet validator rehearse   run a full round without touching the chain
-    signet validator corpus     build the held-out index
-    signet validator sync       fetch each round's models and evaluation data
-
-    signet audit verify    check a published round follows from its evidence
+    signet validator run         sync rounds, score them and set weights
+    signet validator copy        set weights from the owner's published decisions
+    signet validator sync        fetch each round's models and evaluation data
+    signet validator score       run and score one synced round, and pick the winner
+    signet validator metricx     download MetricX-24 and convert it to safetensors
+    signet validator extractors  download the pinned feature extractor files
 
     signet owner settings   show or change the API's submission settings
     signet owner spec       derive an architecture spec from a checkpoint
-    signet owner pool       build a public-corpus pool for a rehearsal
 
-Each command is the script it always was, so `--help` on any of them is that
-script's own help and there is one implementation rather than two that drift.
+Each command is a script in scripts/ (or neurons/), so `--help` on any of them
+is that script's own help and there is one implementation rather than two that
+drift.
 """
 
 from __future__ import annotations
@@ -55,38 +53,37 @@ class Command:
 
 GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
     "miner": (
-        "submit a model for the current round",
+        "train and submit a model for the current round",
         (
+            Command("init", "scripts/build_starting_weights.py",
+                    "build starting weights from SHuBERT and ByT5 (optional)"),
+            Command("features", "scripts/extract_features.py",
+                    "turn sign videos into the model's input features"),
+            Command("train", "scripts/train_model.py",
+                    "fine-tune the architecture on extracted features"),
             Command("check", "scripts/check_submission.py",
                     "check a weights file the way the API will"),
             Command("submit", "scripts/submit_model.py",
                     "pay the fee, upload, and get a signed receipt"),
             Command("status", "scripts/submission_status.py",
                     "show your submission for a round"),
-            Command("eval", "scripts/local_eval.py",
-                    "score yourself on clips you control"),
         ),
     ),
     "validator": (
-        "score rounds on private data",
+        "score each round's models and set weights",
         (
             Command("run", "neurons/validator.py",
-                    "score rounds and set weights"),
-            Command("provision", "scripts/provision_runtime.py",
-                    "install and verify the runtime submissions execute in"),
-            Command("rehearse", "scripts/rehearse_round.py",
-                    "run a full round without touching the chain"),
-            Command("corpus", "scripts/build_corpus_index.py",
-                    "build the held-out index from clips and translations"),
+                    "sync rounds, score them and set weights"),
+            Command("copy", "neurons/copy_validator.py",
+                    "set weights from the owner's published decisions, without scoring"),
             Command("sync", "scripts/sync_round_data.py",
                     "fetch each round's models and evaluation data, verified"),
-        ),
-    ),
-    "audit": (
-        "check a published round",
-        (
-            Command("verify", "scripts/verify_audit_bundle.py",
-                    "check a round bundle follows from its own evidence"),
+            Command("score", "scripts/score_round.py",
+                    "run and score a synced round's models, and pick the winner"),
+            Command("metricx", "scripts/convert_metricx.py",
+                    "download MetricX-24 and convert it to the pinned safetensors"),
+            Command("extractors", "scripts/setup_extractors.py",
+                    "download the pinned feature extractor files"),
         ),
     ),
     "owner": (
@@ -96,8 +93,6 @@ GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
                     "show or change the API's submission settings"),
             Command("spec", "scripts/architecture_spec.py",
                     "derive an architecture spec from a checkpoint"),
-            Command("pool", "scripts/pool_from_public_corpora.py",
-                    "assemble a public-corpus pool for a rehearsal"),
         ),
     ),
 }

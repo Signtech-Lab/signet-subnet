@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Derive an architecture spec from a reference checkpoint.
 
-    signet owner spec --weights ./genesis/model.safetensors \\
-        --id unisign-pose-mt5-base-v1 --description "Uni-Sign pose-only, mT5-base"
+    signet owner spec --weights ./my-new-arch.safetensors \\
+        --id my-new-arch-v1 --description "what it is"
 
 Writes ``<id>.json`` (every tensor name and shape the checkpoint has) into the
 package's architecture directory, or into --out-dir. The spec is read from the
 checkpoint rather than written by hand so that it cannot disagree with the model
 the network loads. Commit the file and list the id in the API's settings to
-accept submissions for it.
+accept submissions for it. A new architecture also needs model code and a
+runtime (signet.evaluation.inference.RUNTIMES). The launch architecture's spec
+is derived from its model code instead (signet.model.translator.spec), and a
+test checks the shipped file against it.
 """
 
 from __future__ import annotations

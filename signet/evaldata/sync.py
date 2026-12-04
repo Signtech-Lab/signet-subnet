@@ -1,7 +1,8 @@
 """The validator's side of a round's data: watch, sync the models, fetch the clips.
 
 Three things, all against the owner's API and all signed by the validator's
-hotkey (the API serves them only to hotkeys holding a validator permit):
+hotkey (the API serves models and clips only to hotkeys on the owner's
+validator whitelist, and answers anyone else ``403 not_whitelisted``):
 
 * **Watch.** While a round runs, ``/rounds/current`` publishes the hash of the
   round's evaluation data. The validator writes down the first value it sees
@@ -10,7 +11,11 @@ hotkey (the API serves them only to hotkeys holding a validator permit):
   models arrived, and the validator refuses it.
 * **Models.** From the completion deadline, the round's accepted models: each
   receipt's signature is checked against the API's hotkey and each file's
-  sha256 against its receipt.
+  sha256 against its receipt. With them, the settings the round is scored with
+  (time limit, gates, tie margin, burn rate...), signed by the API's hotkey for
+  this round and checked against the settings bounds. And the round's past
+  winners (``signet.evaldata.decision``), signed by the API's hotkey: the one
+  list every validator rules resubmitted winners out against.
 * **Clips.** From the release (close + the sync period), the bundle: the
   release record's signature is checked, the bundle's manifest against the
   commitment, every clip against the manifest, and the whole file against the
@@ -22,6 +27,8 @@ private evaluation data: keep ``state/`` out of anything public.
 Layout, under ``<state>/rounds/<round>/``:
 
     submissions.json             the accepted models, with their receipts
+    settings.json                the round's scoring settings, signed by the API
+    past_winners.json            earlier rounds' winners, signed by the API
     models/<hotkey>.safetensors  each model, verified
     bundle.tar                   the bundle, verified
     release.json                 the signed release record
@@ -42,6 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from signet.common import http
+from signet.common.hashing import canonical_json
 from signet.evaldata.bundle import (
     EvalFormatError,
     Manifest,
@@ -71,6 +79,22 @@ class ValidatorApi(ApiClient):
 
     def validator_eval_bundle(self, round_id: int) -> dict:
         return self._signed("GET", path_validator_bundle(round_id))
+
+    def publish_result(self, round_id: int, summary: dict) -> dict:
+        """Post this validator's summary of a round (reference validators only)."""
+        from signet.evaldata.decision import path_validator_result
+
+        return self._signed("POST", path_validator_result(round_id), canonical_json(summary))
+
+    def latest_decision(self) -> dict:
+        from signet.evaldata.decision import PATH_VALIDATOR_DECISION_LATEST
+
+        return self._signed("GET", PATH_VALIDATOR_DECISION_LATEST)
+
+    def round_decision(self, round_id: int) -> dict:
+        from signet.evaldata.decision import path_validator_decision
+
+        return self._signed("GET", path_validator_decision(round_id))
 
 
 def _now() -> str:
@@ -170,6 +194,13 @@ def fetch_models(api: ValidatorApi, files: RoundFiles, *, download: Download = h
     if answer.get("receipt_signer") != signer:
         raise EvalFormatError(f"receipts are signed by {answer.get('receipt_signer')}, "
                               f"not the API hotkey {signer}")
+    settings = check_round_settings(answer.get("settings"), files.round_id, signer)
+    from signet.evaldata.decision import DecisionError, check_past_winners
+
+    try:
+        past = check_past_winners(answer.get("past_winners"), files.round_id, signer)
+    except DecisionError as exc:
+        raise EvalFormatError(str(exc)) from None
     kept = []
     for sub in answer["submissions"]:
         receipt = sub.get("receipt") or {}
@@ -188,9 +219,36 @@ def fetch_models(api: ValidatorApi, files: RoundFiles, *, download: Download = h
                 raise EvalFormatError(f"{body['hotkey']}: the downloaded model does not match "
                                       "its receipt")
         kept.append({key: value for key, value in sub.items() if key != "weights_url"})
+    _write_json(files.dir / "settings.json", settings)
+    _write_json(files.dir / "past_winners.json", {
+        "round_id": files.round_id, "as_of": past["as_of"], "winners": past["winners"],
+        "signed": {**answer["past_winners"], "signer": signer}})
     _write_json(files.dir / "submissions.json", {"round_id": files.round_id, "submissions": kept})
     log.info("round %s: %s model(s) synced", files.round_id, len(kept))
     return kept
+
+
+def check_round_settings(signed: object, round_id: int, signer: str) -> dict:
+    """The round's settings record, verified; what sync writes to settings.json."""
+    from signet.evaluation.policy import ScoringPolicy
+    from signet.submission.settings import SettingsError, SubmissionSettings
+
+    if not isinstance(signed, dict) or not isinstance(signed.get("body"), dict):
+        raise EvalFormatError(f"round {round_id}: the API sent no signed settings; "
+                              "upgrade signet or wait for the API to be upgraded")
+    body = signed["body"]
+    if not P.verify_round_settings(body, signed.get("signature", ""), signer):
+        raise EvalFormatError(f"round {round_id}: the settings are not signed by {signer}")
+    if body.get("round_id") != round_id:
+        raise EvalFormatError(f"the settings are round {body.get('round_id')}'s, not {round_id}'s")
+    try:
+        settings = SubmissionSettings.from_dict(body.get("settings"))
+        ScoringPolicy.from_dict(settings.scoring())
+    except SettingsError as exc:
+        raise EvalFormatError(f"round {round_id}: the signed settings are invalid: {exc}") from None
+    return {"round_id": round_id, "version": body.get("version"),
+            "effective_from": body.get("effective_from"), "settings": settings.to_dict(),
+            "signed": {"body": body, "signature": signed["signature"], "signer": signer}}
 
 
 def fetch_bundle(api: ValidatorApi, files: RoundFiles, *, commitments: CommitmentLog | None = None,

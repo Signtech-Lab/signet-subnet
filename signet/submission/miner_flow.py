@@ -43,7 +43,14 @@ REUSE_MARGIN_SECONDS = 10 * 60
 
 #: API answers worth retrying: the chain or the store was briefly unavailable,
 #: or the API's node has not yet seen the block finalize.
-RETRYABLE = {"payment_not_finalized", "chain_unavailable", "store_unavailable", "rate_limited"}
+RETRYABLE = {"payment_not_finalized", "chain_unavailable", "store_unavailable", "rate_limited",
+             "unreachable"}
+
+#: Refusals that are about the payment itself and final: a saved payment refused
+#: with one of these is never offered again.
+PAYMENT_UNUSABLE = {"payment_used", "wrong_payer", "underpaid", "no_fee_burn",
+                    "mixed_payers", "extrinsic_failed", "no_such_extrinsic", "payment_not_found",
+                    "payment_too_old", "bad_payment"}
 
 
 class Refused(RuntimeError):
@@ -140,6 +147,15 @@ class Deps:
     say: Callable[[str], None] = print
     now: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
+    #: The chain the fee is paid on: the miner's own choice, never the API's.
+    #: A coldkey transaction is built from what the node it talks to says, so
+    #: the node must be one the miner picked.
+    network: str = "finney"
+
+
+#: Network names the SDK knows; the API's and the miner's are compared when
+#: both are one of these.
+KNOWN_NETWORKS = frozenset({"finney", "test", "archive", "local", "latent-lite"})
 
 
 def fee_terms(eligibility: dict, now: float) -> dict:
@@ -147,8 +163,7 @@ def fee_terms(eligibility: dict, now: float) -> dict:
     current = eligibility["fee"]
     for upcoming in eligibility.get("fee_scheduled") or []:
         starts = _parse_time(upcoming["effective_from"]).timestamp()
-        changes = any(upcoming[k] != current[k] for k in ("alpha_rao", "fee_hotkey", "fee_coldkey"))
-        if changes and starts - now < FEE_CHANGE_GUARD_SECONDS:
+        if upcoming["alpha_rao"] != current["alpha_rao"] and starts - now < FEE_CHANGE_GUARD_SECONDS:
             raise Refused(
                 f"the fee changes at {upcoming['effective_from']} "
                 f"(to {alpha(upcoming['alpha_rao'])} alpha); submit after that"
@@ -230,6 +245,12 @@ def submit(
     try:
         response = _retrying(lambda: api.request_upload(request), sleep=deps.sleep)
     except ApiError as exc:
+        if exc.code in PAYMENT_UNUSABLE:
+            # Nothing about this payment will change: keeping it as "saved"
+            # would only make the next run offer it again and fail the same way.
+            mark_used(payment, f"unusable: {exc.code}")
+            raise Refused(f"the API refused payment {payment.label()} ({exc.code}: {exc.detail}). "
+                          "It cannot pay for a submission; the next run pays afresh") from None
         raise Refused(
             f"the API refused upload access ({exc.code}: {exc.detail}). Payment {payment.label()} "
             "is saved; running this command again reuses it while it is fresh"
@@ -264,20 +285,23 @@ def _payment(deps: Deps, wallet: Wallet, elig: dict, info: dict,
             return saved.payment
 
     netuid = int(info["netuid"])
-    source = source_hotkey or terms["fee_hotkey"]
+    source = source_hotkey or wallet.hotkey
     fee = int(terms["alpha_rao"])
     say(
         f"\nSubmission fee for round {elig['round_id']}: {alpha(fee)} alpha (subnet {netuid}), "
-        "not refundable.\n"
+        "burned: nobody receives it, and it is not refundable.\n"
         f"  from coldkey  {wallet.coldkey}, stake on hotkey {source}\n"
-        f"  to coldkey    {terms['fee_coldkey']}, on hotkey {terms['fee_hotkey']}\n"
     )
-    if not deps.confirm("Pay it now?"):
+    if not deps.confirm("Burn it now?"):
         raise Refused("nothing was paid")
 
     from signet.common import chain
 
-    subtensor = deps.connect_chain(str(info["network"]))
+    theirs = str(info.get("network") or "")
+    if theirs in KNOWN_NETWORKS and deps.network in KNOWN_NETWORKS and theirs != deps.network:
+        raise Refused(f"the API runs on {theirs!r}, and you would pay on {deps.network!r}; "
+                      f"pass --network {theirs} if that is right. Nothing was paid")
+    subtensor = deps.connect_chain(deps.network)
     have = chain.stake_alpha_rao(subtensor, coldkey=wallet.coldkey, hotkey=source, netuid=netuid)
     if have < fee:
         raise Refused(
@@ -286,17 +310,15 @@ def _payment(deps: Deps, wallet: Wallet, elig: dict, info: dict,
             "that holds enough. Nothing was paid"
         )
     wallet.unlock_coldkey()
-    call = chain.fee_payment_call(subtensor, netuid=netuid, fee_hotkey=terms["fee_hotkey"],
-                                  fee_coldkey=terms["fee_coldkey"], alpha_rao=fee,
-                                  source_hotkey=source)
-    say("paying (waiting for finality, about a minute) ...")
+    call = chain.fee_burn_call(netuid=netuid, hotkey=source, alpha_rao=fee)
+    say("burning (waiting for finality, about a minute) ...")
     try:
         number, block, index = chain.submit_coldkey_call(subtensor, wallet.chain_wallet, call)
     except chain.ChainCallFailed as exc:
         raise Refused(f"the chain refused the payment, so nothing was paid: {exc}") from None
     ref = PaymentRef(number, block, index)
     save_payment(SavedPayment(ref, wallet.coldkey, fee, deps.now()))
-    say(f"paid: block {ref.block_number}, extrinsic {ref.extrinsic_index}")
+    say(f"burned: block {ref.block_number}, extrinsic {ref.extrinsic_index}")
     return ref
 
 

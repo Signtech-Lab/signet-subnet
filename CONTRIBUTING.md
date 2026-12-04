@@ -6,10 +6,12 @@ so the bar is about evidence rather than ceremony.
 
 ## The one rule
 
-**A claim in prose must be checkable in code.** Every threshold published in
-`docs/` or `README.md` is asserted against `signet/common/constants.py` by
-`tests/unit/test_docs_consistency.py`. If you change a constant, the test tells
-you which document still disagrees. If you add a rule, add the assertion: a
+**A claim in prose must be checkable in code.** The thresholds published in
+`docs/` and `README.md` are asserted against `signet/common/constants.py` and the
+settings defaults in `signet/submission/settings.py` by
+`tests/unit/test_docs_consistency.py`, and every `signet` command and flag the
+docs use is checked by `tests/unit/test_cli.py`. If you change a constant or a
+default, the tests tell you which document still disagrees. If you add a rule, add the assertion: a
 number a miner reads before spending a week of compute is not decoration.
 
 ## Before you open a PR
@@ -17,10 +19,9 @@ number a miner reads before spending a week of compute is not decoration.
 ```bash
 make test           # the full suite
 ruff check .        # lint
-signet validator provision --check             # the runtime matches its pinned lock
 ```
 
-CI runs all three, builds the network runtime, and confirms it imports offline.
+CI runs both.
 
 ## What review looks for
 
@@ -42,18 +43,21 @@ CI runs all three, builds the network runtime, and confirms it imports offline.
 
 ## Mechanism changes
 
-Anything touching gates, scoring weights, emissions, or the sandbox needs a
-matching test in `tests/adversarial/`: one test per way the change could be
-gamed. A mechanism without an adversarial test is an assumption.
+Anything touching the gates, the clip score, the copy and past-winner rules, the
+winner or the weight vector needs a test for each way the change could be gamed,
+beside the existing ones in `tests/unit/test_evaluation.py` and
+`tests/unit/test_evaluation_round.py`. A mechanism without such a test is an
+assumption.
 
 ## Style
 
 Match the file you are editing. Comments explain *why*, especially where the
 obvious implementation is wrong; the repository is deliberately heavy on
-rationale, because the reason a threshold is 1.25 is not recoverable from the
+rationale, because the reason a tie margin is 0.05 is not recoverable from the
 number.
 
 ## Reporting a vulnerability
 
-Not here. See [SECURITY.md](SECURITY.md): the sandbox is the trust boundary,
-and issues in it are fixed before they are described.
+Not here. See [SECURITY.md](SECURITY.md): issues that let someone earn a score
+they did not, or read a round's evaluation data, are fixed before they are
+described.

@@ -263,6 +263,43 @@ class TestAssets:
 
         assert set(C.FEATURE_FILES_SHA256) == {s.name for s in assets.SOURCES}
 
+    def test_setup_downloads_inside_the_destination(self, tmp_path, monkeypatch):
+        # The scratch files live in the destination, so moving them into place
+        # never crosses a filesystem (a container's /tmp is often its own mount).
+        import hashlib
+
+        from signet.features import assets
+
+        body = b"landmarker"
+        monkeypatch.setattr(assets, "SOURCES", (
+            assets.Source(assets.POSE_MODEL, "https://example.invalid/pose.task",
+                          hashlib.sha256(body).hexdigest(), len(body)),))
+        seen = []
+
+        def download(url, dest, *, max_bytes):
+            seen.append(Path(dest).parent.parent)
+            Path(dest).write_bytes(body)
+
+        dest = tmp_path / "extractors"
+        written = assets.setup(dest, download=download)
+        assert seen == [dest]
+        assert (dest / assets.POSE_MODEL).read_bytes() == body
+        assert written == {assets.POSE_MODEL: hashlib.sha256(body).hexdigest()}
+        assert [p.name for p in dest.iterdir()] == [assets.POSE_MODEL]
+
+    def test_setup_refuses_a_download_that_is_not_pinned(self, tmp_path, monkeypatch):
+        from signet.features import assets
+
+        monkeypatch.setattr(assets, "SOURCES", (
+            assets.Source(assets.POSE_MODEL, "https://example.invalid/pose.task", "0" * 64, 10),))
+
+        def download(url, dest, *, max_bytes):
+            Path(dest).write_bytes(b"tampered")
+
+        with pytest.raises(assets.AssetError, match="not the file"):
+            assets.setup(tmp_path, download=download)
+        assert list(tmp_path.iterdir()) == []
+
 
 # --------------------------------------------------------------- torch parts
 

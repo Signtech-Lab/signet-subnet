@@ -16,6 +16,12 @@ from signet.submission import protocol as P
 #: Where the subnet's API lives. Overridden by ``--api-url`` or SIGNET_API_URL.
 DEFAULT_API_URL = "https://signtech.ai"
 
+#: The hotkey that API signs with. A client of DEFAULT_API_URL given no hotkey
+#: of its own pins this one, so receipts and decisions are checked against the
+#: owner's key, never against whatever key the server it reached reports.
+#: Overridden by ``--api-hotkey`` or SIGNET_API_HOTKEY.
+DEFAULT_API_HOTKEY = "5HZ45995yADsdTEpCiFBZtaFdv3kEgSP4ytZGs9qXgfrbVm5"
+
 
 #: The code of an ApiError raised when the API could not be reached at all
 #: (connection refused, timeout, TLS failure): status 0, retryable.
@@ -47,6 +53,8 @@ class ApiClient:
 
         self.base_url = base_url.rstrip("/")
         self.signer = signer
+        if api_hotkey is None and self.base_url == DEFAULT_API_URL:
+            api_hotkey = DEFAULT_API_HOTKEY
         self._api_hotkey = api_hotkey
         self._http = httpx.Client(
             base_url=self.base_url, timeout=timeout, transport=transport,

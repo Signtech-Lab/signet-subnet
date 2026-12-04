@@ -6,6 +6,8 @@ the order of the steps is where the money is. In particular:
 * every check that can refuse the file runs **before** anything is paid;
 * a payment is recorded locally the moment it is final, and a later run reuses
   it instead of paying again;
+* a burn is noted before it is sent; when its outcome is unknown, the next run
+  looks for it on chain before paying again;
 * a slot already granted for the same file is resumed, never paid for twice;
 * the CLI refuses to pay inside a window where the fee is about to change, or
   when too little of the round is left to upload.
@@ -13,6 +15,7 @@ the order of the steps is where the money is. In particular:
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,10 +28,19 @@ from signet.submission import protocol as P
 from signet.submission.architecture import ArchitectureSpec, published_specs
 from signet.submission.checks import Finding, Limits, check_layout
 from signet.submission.client import ApiClient, ApiError
-from signet.submission.payment import PaymentRef
+from signet.submission.payment import PaymentError, PaymentRef, find_fee_burn, normalize_event
 from signet.submission.safetensors import Layout, SafetensorsError, read_layout
 from signet.submission.settings import RAO_PER_ALPHA, SubmissionSettings
-from signet.submission.state import SavedPayment, mark_used, save_payment, unused_payments
+from signet.submission.state import (
+    PendingBurn,
+    SavedPayment,
+    clear_pending,
+    mark_used,
+    pending_burn,
+    save_payment,
+    save_pending,
+    unused_payments,
+)
 
 #: Do not pay when the fee terms change within this many seconds: the payment
 #: could land under the new terms.
@@ -41,6 +53,13 @@ MIN_UPLOAD_WINDOW_SECONDS = 30 * 60
 #: A saved payment is reused only with this much of its validity left.
 REUSE_MARGIN_SECONDS = 10 * 60
 
+#: Blocks past a burn's era in which it is still looked for, for the head read
+#: before sending and the node's view of it to differ a little.
+PENDING_SCAN_MARGIN_BLOCKS = 8
+
+#: Seconds per block, for telling the miner how long to wait.
+BLOCK_SECONDS = 12
+
 #: API answers worth retrying: the chain or the store was briefly unavailable,
 #: or the API's node has not yet seen the block finalize.
 RETRYABLE = {"payment_not_finalized", "chain_unavailable", "store_unavailable", "rate_limited",
@@ -48,7 +67,7 @@ RETRYABLE = {"payment_not_finalized", "chain_unavailable", "store_unavailable", 
 
 #: Refusals that are about the payment itself and final: a saved payment refused
 #: with one of these is never offered again.
-PAYMENT_UNUSABLE = {"payment_used", "wrong_payer", "underpaid", "no_fee_burn",
+PAYMENT_UNUSABLE = {"payment_used", "wrong_payer", "underpaid", "no_fee_burn", "not_a_plain_burn",
                     "mixed_payers", "extrinsic_failed", "no_such_extrinsic", "payment_not_found",
                     "payment_too_old", "bad_payment"}
 
@@ -277,16 +296,26 @@ def _payment(deps: Deps, wallet: Wallet, elig: dict, info: dict,
     if override is not None:
         say(f"using payment {override.label()} as given")
         return override
-    max_age = int(elig["payment_max_age_seconds"])
-    for saved in unused_payments(wallet.coldkey, max_age_seconds=max_age - REUSE_MARGIN_SECONDS,
-                                 now=now):
-        if saved.alpha_rao >= terms["alpha_rao"]:
-            say(f"reusing unused payment {saved.payment.label()} from this machine")
-            return saved.payment
+
+    from signet.common import chain
 
     netuid = int(info["netuid"])
     source = source_hotkey or wallet.hotkey
     fee = int(terms["alpha_rao"])
+    theirs = str(info.get("network") or "")
+    if theirs in KNOWN_NETWORKS and deps.network in KNOWN_NETWORKS and theirs != deps.network:
+        raise Refused(f"the API runs on {theirs!r}, and you would pay on {deps.network!r}; "
+                      f"pass --network {theirs} if that is right. Nothing was paid")
+
+    _resolve_pending(deps, wallet, netuid)
+    max_age = int(elig["payment_max_age_seconds"])
+    reuse_age = max(max_age - REUSE_MARGIN_SECONDS, max_age // 2)
+    for saved in unused_payments(wallet.coldkey, max_age_seconds=reuse_age, now=now,
+                                 netuid=netuid, network=deps.network):
+        if saved.alpha_rao >= fee:
+            say(f"reusing unused payment {saved.payment.label()} from this machine")
+            return saved.payment
+
     say(
         f"\nSubmission fee for round {elig['round_id']}: {alpha(fee)} alpha (subnet {netuid}), "
         "burned: nobody receives it, and it is not refundable.\n"
@@ -295,12 +324,6 @@ def _payment(deps: Deps, wallet: Wallet, elig: dict, info: dict,
     if not deps.confirm("Burn it now?"):
         raise Refused("nothing was paid")
 
-    from signet.common import chain
-
-    theirs = str(info.get("network") or "")
-    if theirs in KNOWN_NETWORKS and deps.network in KNOWN_NETWORKS and theirs != deps.network:
-        raise Refused(f"the API runs on {theirs!r}, and you would pay on {deps.network!r}; "
-                      f"pass --network {theirs} if that is right. Nothing was paid")
     subtensor = deps.connect_chain(deps.network)
     have = chain.stake_alpha_rao(subtensor, coldkey=wallet.coldkey, hotkey=source, netuid=netuid)
     if have < fee:
@@ -311,15 +334,100 @@ def _payment(deps: Deps, wallet: Wallet, elig: dict, info: dict,
         )
     wallet.unlock_coldkey()
     call = chain.fee_burn_call(netuid=netuid, hotkey=source, alpha_rao=fee)
+    try:
+        start = chain.current_block(subtensor)
+    except chain.ChainUnavailable as exc:
+        raise Refused(f"could not read the chain head ({exc}); nothing was paid") from None
+    # Written before sending: whatever happens next, the next run knows a burn
+    # may be on its way and looks for it before paying again.
+    save_pending(PendingBurn(wallet.coldkey, source, netuid, deps.network, fee, start, deps.now()))
     say("burning (waiting for finality, about a minute) ...")
     try:
         number, block, index = chain.submit_coldkey_call(subtensor, wallet.chain_wallet, call)
     except chain.ChainCallFailed as exc:
-        raise Refused(f"the chain refused the payment, so nothing was paid: {exc}") from None
+        clear_pending(wallet.coldkey, netuid, deps.network)
+        raise Refused(f"the chain refused the burn, so nothing was burned: {exc}") from None
+    except chain.ChainCallOutcomeUnknown as exc:
+        raise Refused(
+            f"the burn was sent, but whether it landed is unknown ({exc}). Do not pay by hand: "
+            "run this command again in a few minutes. It looks for this burn on chain first and "
+            "uses it if it landed, so the fee is never paid twice"
+        ) from None
     ref = PaymentRef(number, block, index)
-    save_payment(SavedPayment(ref, wallet.coldkey, fee, deps.now()))
+    save_payment(SavedPayment(ref, wallet.coldkey, fee, deps.now(), netuid=netuid,
+                              network=deps.network))
+    clear_pending(wallet.coldkey, netuid, deps.network)
     say(f"burned: block {ref.block_number}, extrinsic {ref.extrinsic_index}")
     return ref
+
+
+def _resolve_pending(deps: Deps, wallet: Wallet, netuid: int) -> None:
+    """Settle a burn an earlier run sent without learning its outcome.
+
+    Found on chain: saved as an unused payment, for the caller to reuse. Past
+    its era and not found: it never landed, and the record is dropped. Neither
+    yet: refuse to pay, since paying now could pay twice.
+    """
+    from signet.common import chain
+
+    try:
+        pending = pending_burn(wallet.coldkey, netuid, deps.network)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Refused(f"cannot read this coldkey's pending-burn record under ~/.signet/pending "
+                      f"({exc}); nothing was paid") from None
+    if pending is None:
+        return
+    say = deps.say
+    subtensor = deps.connect_chain(deps.network)
+    last = pending.from_block + chain.BURN_ERA_BLOCKS + PENDING_SCAN_MARGIN_BLOCKS
+    try:
+        head = chain.finalized_block(subtensor)
+        say(f"an earlier burn of {alpha(pending.alpha_rao)} alpha (sent after block "
+            f"{pending.from_block}) has no recorded outcome; looking for it on chain ...")
+        ref = find_own_burn(subtensor, pending, upto=min(head, last))
+    except chain.ChainUnavailable as exc:
+        raise Refused(f"could not read the chain to look for an earlier burn ({exc}); "
+                      "nothing was paid. Run this command again") from None
+    if ref is not None:
+        save_payment(SavedPayment(ref, pending.coldkey, pending.alpha_rao, pending.started_at,
+                                  netuid=pending.netuid, network=pending.network))
+        clear_pending(pending.coldkey, pending.netuid, pending.network)
+        say(f"found it: block {ref.block_number}, extrinsic {ref.extrinsic_index}")
+        return
+    if head >= last:
+        clear_pending(pending.coldkey, pending.netuid, pending.network)
+        say("it never landed, so nothing was burned")
+        return
+    minutes = max(1, math.ceil((last - head) * BLOCK_SECONDS / 60))
+    raise Refused(f"an earlier burn may still land until block {last}, about {minutes} min from "
+                  "now. Run this command again after that; nothing was paid this time")
+
+
+def find_own_burn(subtensor, pending: PendingBurn, *, upto: int) -> PaymentRef | None:
+    """The extrinsic in blocks ``pending.from_block``..``upto`` that made this burn."""
+    from signet.common import chain
+
+    for number in range(pending.from_block, upto + 1):
+        events = chain.block_events(subtensor, number)
+        for raw in events:
+            try:
+                event = normalize_event(raw)
+            except PaymentError:
+                continue
+            attrs = event.attributes
+            if ((event.module, event.name) != ("SubtensorModule", "AlphaBurned")
+                    or event.extrinsic_index is None or len(attrs) < 4
+                    or str(attrs[0]) != pending.coldkey or str(attrs[1]) != pending.hotkey):
+                continue
+            try:
+                burn = find_fee_burn(events, event.extrinsic_index, netuid=pending.netuid)
+            except PaymentError:
+                continue
+            if burn.payer_coldkey == pending.coldkey and burn.alpha_rao >= pending.alpha_rao:
+                found = chain.block_hash(subtensor, number)
+                if found:
+                    return PaymentRef(number, found, event.extrinsic_index)
+    return None
 
 
 def wait_for_decision(deps: Deps, round_id: int, view: dict, wait_seconds: float) -> dict:

@@ -56,11 +56,30 @@ class MetagraphView:
         return self.uid_of(self.owner_hotkey)
 
 
-def connect(network: str = "finney"):
-    """Open a subtensor connection."""
+#: The Opentensor Foundation's own nodes, by network label: (fallbacks, archives).
+#: The SDK's default pools add third-party nodes, which is fine for reading
+#: one's own state but not for proving someone else's payment: a dishonest node
+#: could answer with events that never happened.
+OPENTENSOR_NODES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "finney": (("wss://lite.chain.opentensor.ai:443",), ("wss://archive.chain.opentensor.ai:443",)),
+    "archive": ((), ("wss://archive.chain.opentensor.ai:443",)),
+}
+
+
+def connect(network: str = "finney", *, opentensor_only: bool = False):
+    """Open a subtensor connection.
+
+    ``opentensor_only`` keeps the connection on the network's own endpoint and
+    the Opentensor nodes above, with no third-party fallback or archive node.
+    A network given as a URL then has no fallback at all.
+    """
     import bittensor as bt
 
-    return bt.Subtensor(network)
+    if not opentensor_only:
+        return bt.Subtensor(network)
+    fallbacks, archives = OPENTENSOR_NODES.get(network, ((), ()))
+    return bt.Subtensor(network, fallback_endpoints=list(fallbacks),
+                        archive_endpoints=list(archives))
 
 
 def load_wallet(name: str, hotkey: str, path: str | None = None):
@@ -171,6 +190,12 @@ class ChainCallFailed(RuntimeError):
     """The chain did not accept an extrinsic. Nothing it did took effect."""
 
 
+class ChainCallOutcomeUnknown(RuntimeError):
+    """An extrinsic was sent and may or may not have landed: the connection
+    failed while waiting, or the answer could not be read. Whoever sent it must
+    look on chain before sending another."""
+
+
 def sign_request(signer, *, method: str, path: str, body: bytes, receiver: str) -> dict[str, str]:
     """``btauth/1`` headers for one HTTP request, signed by ``signer``'s hotkey.
 
@@ -271,6 +296,12 @@ def fee_burn_call(*, netuid: int, hotkey: str, alpha_rao: int):
     return SubtensorModule.burn_alpha(hotkey=hotkey, amount=alpha_rao, netuid=netuid)
 
 
+#: How many blocks a coldkey call stays valid after it is signed (its mortal
+#: era). Passed explicitly rather than left to the SDK's default: a sender that
+#: lost the answer knows the call landed within this many blocks or never will.
+BURN_ERA_BLOCKS = 64
+
+
 def submit_coldkey_call(subtensor, wallet, call) -> tuple[int, str, int]:
     """Sign with the coldkey, wait for finality; return (block, block hash, index).
 
@@ -278,25 +309,40 @@ def submit_coldkey_call(subtensor, wallet, call) -> tuple[int, str, int]:
     encrypted wrapper, and the API finds a payment by its block and extrinsic
     index. ``shielded`` only exists on newer SDKs, and on those only account
     registration defaults to shielding, so it is passed when it exists.
+
+    Raises ChainCallFailed when the chain refused or reverted the call (it had
+    no effect), and ChainCallOutcomeUnknown when it may have landed and the
+    answer was lost: the caller must look on chain before sending it again.
     """
-    kwargs = {"signer": "coldkey", "wait_for_inclusion": True, "wait_for_finalization": True}
+    kwargs = {"signer": "coldkey", "wait_for_inclusion": True, "wait_for_finalization": True,
+              "period": BURN_ERA_BLOCKS}
     try:
         if "shielded" in inspect.signature(subtensor.submit_call).parameters:
             kwargs["shielded"] = False
     except (TypeError, ValueError):
         pass
-    result = subtensor.submit_call(call, wallet, **kwargs)
+    try:
+        result = subtensor.submit_call(call, wallet, **kwargs)
+    except Exception as exc:  # noqa: BLE001, the call may have been broadcast before it failed
+        raise ChainCallOutcomeUnknown(f"{type(exc).__name__}: {exc}"[:300]) from exc
+    message = str(getattr(result, "error", None) or getattr(result, "message", "")
+                  or "the extrinsic failed")
+    data = getattr(result, "data", None)
     if not bool(getattr(result, "success", False)):
-        raise ChainCallFailed(str(getattr(result, "error", None) or getattr(result, "message", "")
-                                  or "the extrinsic failed"))
+        # The SDK flags a submission whose fate it could not learn (the
+        # connection dropped after broadcasting); anything else it reports as
+        # failed was refused or reverted.
+        if isinstance(data, dict) and data.get("submission_outcome_unknown"):
+            raise ChainCallOutcomeUnknown(message)
+        raise ChainCallFailed(message)
     extrinsic_id = str(getattr(result, "extrinsic_id", "") or "")
     block_hash = str(getattr(result, "block_hash", "") or "").lower()
     try:
         number, index = (int(part) for part in extrinsic_id.split("-"))
     except ValueError:
-        raise ChainCallFailed(
-            f"the extrinsic landed in block {block_hash} but its position could not be read "
-            f"({extrinsic_id!r})"
+        raise ChainCallOutcomeUnknown(
+            f"the extrinsic landed in block {block_hash or '?'} but its position could not be "
+            f"read ({extrinsic_id!r})"
         ) from None
     return number, block_hash, index
 

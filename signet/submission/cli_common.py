@@ -28,9 +28,18 @@ def load_wallet(args: argparse.Namespace) -> Wallet:
     from signet.common import chain
 
     wallet = chain.load_wallet(args.wallet_name, args.wallet_hotkey, args.wallet_path)
+    try:
+        hotkey = wallet.hotkey.ss58_address
+        coldkey = wallet.coldkeypub.ss58_address
+    except FileNotFoundError as exc:
+        where = args.wallet_path or "~/.bittensor/wallets"
+        raise SystemExit(
+            f"no wallet {args.wallet_name!r} with hotkey {args.wallet_hotkey!r} under {where} "
+            f"({exc}). Check --wallet.name, --wallet.hotkey and --wallet.path"
+        ) from None
     return Wallet(
-        hotkey=wallet.hotkey.ss58_address,
-        coldkey=wallet.coldkeypub.ss58_address,
+        hotkey=hotkey,
+        coldkey=coldkey,
         signer=wallet,
         chain_wallet=wallet,
         unlock_coldkey=wallet.unlock_coldkey,

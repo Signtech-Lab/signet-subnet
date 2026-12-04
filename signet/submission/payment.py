@@ -21,6 +21,13 @@ moving or transferring stake.
 
 Events only exist for calls that succeeded, and a failed ``batch_all`` reverts
 everything, so a matching event is proof the burn happened.
+
+``AlphaBurned`` alone is not proof the alpha is gone for good, though.
+``mint_gamma_with_stake`` burns stake "as ``burn_alpha`` does" and emits the
+same event, then credits the signer gamma of that value, which can be spent or
+sent on. So an extrinsic that also emits a gamma event pays nothing: the miner
+would get the fee back. (Gamma minting is off for a subnet until its owner or
+root turns it on; this holds either way.)
 """
 
 from __future__ import annotations
@@ -145,6 +152,13 @@ def find_fee_burn(events: Iterable[object], extrinsic_index: int, *, netuid: int
     names = {(e.module, e.name) for e in mine}
     if ("System", "ExtrinsicFailed") in names or ("System", "ExtrinsicSuccess") not in names:
         raise PaymentError("extrinsic_failed", "the payment extrinsic did not succeed")
+    gamma = sorted({e.name for e in mine if "gamma" in e.name.lower()})
+    if gamma:
+        raise PaymentError(
+            "not_a_plain_burn",
+            f"the extrinsic also emitted {', '.join(gamma)}: alpha turned into gamma keeps its "
+            "value, so it does not pay the fee. Pay with burn_alpha alone",
+        )
 
     payers: set[str] = set()
     alpha = count = 0

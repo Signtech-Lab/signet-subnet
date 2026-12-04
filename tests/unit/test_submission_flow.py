@@ -47,7 +47,7 @@ class FakeApi:
     api_hotkey = API_HOTKEY
 
     def info(self):
-        return {"api_hotkey": API_HOTKEY, "netuid": 93,
+        return {"api_hotkey": API_HOTKEY, "netuid": getattr(self, "netuid", 93),
                 "network": getattr(self, "info_network", "test")}
 
     def round_current(self):
@@ -95,18 +95,56 @@ class FakeApi:
         return self.slot
 
 
+def burn_events(coldkey, hotkey, alpha_rao, netuid, index):
+    """A successful burn_alpha extrinsic's events, in the SDK's shape."""
+    def event(module, name, attributes=()):
+        return {"extrinsic_idx": index,
+                "event": {"module_id": module, "event_id": name, "attributes": attributes}}
+    return [event("SubtensorModule", "AlphaBurned", (coldkey, hotkey, alpha_rao, netuid)),
+            event("System", "ExtrinsicSuccess")]
+
+
 class FakeChain:
+    """Counts burns that land. ``outcome`` scripts the next sends: "ok", or
+    "unknown-landed" (lands, the answer is lost), "unknown-lost" (never lands,
+    no answer), "interrupted" (lands, the process is killed while waiting),
+    "refused" (the chain refuses it)."""
+
     def __init__(self, stake=10**12):
         self.stake = stake
         self.payments = []
+        self.head = 9_700_000
+        self.blocks = {}
+        self.outcome = []
+
+    @staticmethod
+    def hash_of(number):
+        return "0x" + f"{number:064x}"
 
     def install(self, monkeypatch):
         monkeypatch.setattr(chain, "stake_alpha_rao", lambda st, **kw: self.stake)
         monkeypatch.setattr(chain, "fee_burn_call", lambda **kw: ("call", kw))
+        monkeypatch.setattr(chain, "current_block", lambda st: self.head)
+        monkeypatch.setattr(chain, "finalized_block", lambda st: self.head)
+        monkeypatch.setattr(chain, "block_events", lambda st, n: self.blocks.get(n, []))
+        monkeypatch.setattr(chain, "block_hash", lambda st, n: self.hash_of(n))
 
         def submit(st, wallet, call):
+            outcome = self.outcome.pop(0) if self.outcome else "ok"
+            if outcome == "refused":
+                raise chain.ChainCallFailed("refused by the fake")
+            if outcome == "unknown-lost":
+                raise chain.ChainCallOutcomeUnknown("the connection dropped before it was sent")
+            self.head += 2
+            terms = call[1]
+            self.blocks[self.head] = burn_events(COLDKEY, terms["hotkey"], terms["alpha_rao"],
+                                                 terms["netuid"], index=3)
             self.payments.append(call)
-            return 9_700_000 + len(self.payments), "0x" + "ef" * 32, 3
+            if outcome == "unknown-landed":
+                raise chain.ChainCallOutcomeUnknown("the connection dropped while waiting")
+            if outcome == "interrupted":
+                raise KeyboardInterrupt
+            return self.head, self.hash_of(self.head), 3
 
         monkeypatch.setattr(chain, "submit_coldkey_call", submit)
 
@@ -293,6 +331,72 @@ class TestSubmit:
         assert env["chain"].payments == []
         request = next(req for kind, req in env["api"].calls if kind == "upload")
         assert request.payment == given
+
+    # -- a burn whose outcome the CLI never learned is never paid for twice
+
+    def test_a_burn_with_a_lost_answer_is_found_on_chain_not_paid_again(self, env):
+        env["chain"].outcome = ["unknown-landed"]
+        with pytest.raises(F.Refused, match="whether it landed is unknown") as caught:
+            run(env)
+        assert "nothing was paid" not in str(caught.value)
+        assert len(env["chain"].payments) == 1
+        assert run(env)["status"] == P.ACCEPTED
+        assert len(env["chain"].payments) == 1, "the landed burn was found and used"
+        assert any("found it" in line for line in env["said"])
+        request = next(req for kind, req in env["api"].calls if kind == "upload")
+        assert request.payment.block_number == env["chain"].head
+
+    def test_a_burn_interrupted_while_waiting_is_found_too(self, env):
+        env["chain"].outcome = ["interrupted"]
+        with pytest.raises(KeyboardInterrupt):
+            run(env)
+        assert run(env)["status"] == P.ACCEPTED
+        assert len(env["chain"].payments) == 1
+
+    def test_a_burn_that_never_landed_is_waited_out_then_paid_once(self, env):
+        env["chain"].outcome = ["unknown-lost"]
+        with pytest.raises(F.Refused, match="unknown"):
+            run(env)
+        with pytest.raises(F.Refused, match="may still land"):
+            run(env)
+        assert env["chain"].payments == [] and env["api"].calls == []
+        env["chain"].head += chain.BURN_ERA_BLOCKS + F.PENDING_SCAN_MARGIN_BLOCKS
+        assert run(env)["status"] == P.ACCEPTED
+        assert len(env["chain"].payments) == 1
+        assert any("never landed" in line for line in env["said"])
+
+    def test_a_burn_the_chain_refused_is_not_waited_for(self, env):
+        env["chain"].outcome = ["refused"]
+        with pytest.raises(F.Refused, match="nothing was burned"):
+            run(env)
+        assert run(env)["status"] == P.ACCEPTED
+        assert len(env["chain"].payments) == 1
+
+    def test_a_burn_of_another_coldkey_is_not_taken_for_ours(self, env):
+        env["chain"].outcome = ["unknown-lost"]
+        with pytest.raises(F.Refused):
+            run(env)
+        fee = env["api"].settings["fee_alpha_rao"]
+        env["chain"].blocks[env["chain"].head + 1] = burn_events("5SomeoneElse", HOTKEY, fee, 93, 1)
+        env["chain"].head += chain.BURN_ERA_BLOCKS + F.PENDING_SCAN_MARGIN_BLOCKS
+        run(env)
+        assert len(env["chain"].payments) == 1, "paid afresh: the other burn is not ours"
+
+    def test_a_saved_payment_is_offered_only_on_its_own_subnet(self, env):
+        env["api"].refuse_upload = ["coldkey_used"]
+        with pytest.raises(F.Refused, match="is saved"):
+            run(env)
+        env["api"].netuid = 94
+        run(env)
+        assert len(env["chain"].payments) == 2, "a burn on subnet 93 cannot pay on 94"
+
+    def test_a_short_payment_age_still_allows_reuse(self, env):
+        env["api"].settings["payment_max_age_seconds"] = 300
+        env["api"].refuse_upload = ["coldkey_used"]
+        with pytest.raises(F.Refused, match="is saved"):
+            run(env)
+        run(env)
+        assert len(env["chain"].payments) == 1
 
     def test_an_architecture_the_round_does_not_accept_is_refused(self, env):
         with pytest.raises(F.Refused, match="does not accept"):

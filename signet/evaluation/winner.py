@@ -1,10 +1,14 @@
 """The model gate on outputs, the round's winner, and the weight vector with the burn.
 
-One winner per round, from that round's models only. The highest score among
-valid models wins; scores within ``TIE_EPSILON`` of the best are a tie, which
-goes to the earliest receipt (the API's ``completed_at``, then hotkey). The
-epsilon exists so a difference in a metric's last bits between two validators'
-GPUs cannot hand the round to different models; it is not a noise margin.
+One winner per round, from that round's models only. A valid model is eligible
+when its score is above ``MIN_WINNING_SCORE`` and at or below
+``MAX_WINNING_SCORE``; the ceiling drops models whose score is too high to be
+honest translation (the mark of one that memorised the public evaluation
+corpus). The highest score among eligible models wins; scores within
+``TIE_EPSILON`` of the best are a tie, which goes to the earliest receipt (the
+API's ``completed_at``, then hotkey). The epsilon exists so a difference in a
+metric's last bits between two validators' GPUs cannot hand the round to
+different models; it is not a noise margin.
 
 Weights: the winner gets ``1 - burn_rate`` and ``burn_uid`` gets ``burn_rate``
 (both settings of the round). With no winner (no valid model, or a winner no
@@ -63,9 +67,15 @@ def receipt_order(candidates: Sequence[Candidate]) -> list[Candidate]:
 
 
 def pick_winner(candidates: Sequence[Candidate], *, min_score: float = C.MIN_WINNING_SCORE,
+                max_score: float = C.MAX_WINNING_SCORE,
                 tie_epsilon: float = C.TIE_EPSILON) -> Candidate | None:
-    """The round's winner among valid models, or None."""
-    eligible = [c for c in candidates if c.score > min_score]
+    """The round's winner among valid models, or None.
+
+    A model wins only if ``min_score < score <= max_score``: the ceiling leaves
+    out a model scoring higher than honest translation reaches, so the round
+    goes to the best model at or below it instead of to a memoriser.
+    """
+    eligible = [c for c in candidates if min_score < c.score <= max_score + 1e-9]
     if not eligible:
         return None
     best = max(c.score for c in eligible)

@@ -8,12 +8,13 @@ translations, so it is as private as the clips: never publish it.
 
 The order of work keeps the expensive steps for models that can still win:
 
-1. **Weights.** Duplicates within the round and a model identical to an
-   earlier round's winner (the same file, or the same numbers in another file:
-   the content hash), layout and non-finite values
-   (``signet.evaluation.weights``), all on the CPU. Earlier winners come from
-   the round's ``past_winners.json``: the list the API signs and sends with the
-   round's models, the same for every validator.
+1. **Weights.** Models from a coldkey on the owner's blacklist, duplicates
+   within the round and a model identical to an earlier round's winner (the
+   same file, or the same numbers in another file: the content hash), layout
+   and non-finite values (``signet.evaluation.weights``), all on the CPU.
+   Earlier winners and the blacklist come from the round's
+   ``past_winners.json`` and ``blacklist.json``: the lists the API signs and
+   sends with the round's models, the same for every validator.
 2. **Inference.** The runtime first prepares the round's clips once (feature
    extraction), outside every time limit. Then each remaining model in receipt
    order, inside the round's ``eval_time_limit_seconds``
@@ -51,6 +52,7 @@ from typing import Protocol
 
 from signet import __spec_version__
 from signet.common import constants as C
+from signet.evaldata.blacklist import BLACKLISTED
 from signet.evaldata.bundle import EvalFormatError, Manifest
 from signet.evaldata.sync import RoundFiles
 from signet.evaluation import inference, scores, text, winner
@@ -231,6 +233,26 @@ def _local_past_winners(files: RoundFiles) -> list[PastWinner]:
     return sorted(found, key=lambda w: w.round_id)
 
 
+BLACKLIST_FILE = "blacklist.json"
+
+
+def blacklist(files: RoundFiles) -> frozenset[str]:
+    """The coldkeys barred from the round: the API's signed list synced with the
+    round's models. A round synced without one (synced before the API sent it,
+    a test, a hand-made round) bars nobody."""
+    path = files.dir / BLACKLIST_FILE
+    if not path.is_file():
+        log.warning("round %s: no %s; no coldkey is barred", files.round_id, BLACKLIST_FILE)
+        return frozenset()
+    doc = _read_json(path)
+    coldkeys = doc.get("coldkeys")
+    if doc.get("round_id") != files.round_id or not isinstance(coldkeys, list) \
+            or not all(isinstance(c, str) for c in coldkeys):
+        raise EvaluationError(f"{path}: not round {files.round_id}'s list of coldkeys; "
+                              "sync the round again")
+    return frozenset(coldkeys)
+
+
 def load_entries(files: RoundFiles) -> list[ModelEntry]:
     """The round's models from their signed receipts, in receipt order."""
     listing = _read_json(files.dir / "submissions.json")
@@ -272,11 +294,16 @@ def load_clips(files: RoundFiles) -> tuple[list[inference.Clip], list[str]]:
 def check_weights(files: RoundFiles, entries: list[ModelEntry], *,
                   specs: Mapping[str, ArchitectureSpec],
                   history: list[PastWinner] = (),
+                  barred: frozenset[str] = frozenset(),
                   max_abs_weight: float = C.MAX_ABS_WEIGHT) -> None:
-    """Stage 1: duplicates, past winners, layout, non-finite values.
+    """Stage 1: blacklisted coldkeys, duplicates, past winners, layout,
+    non-finite values.
 
-    A model is out when it is an earlier round's winner (the same file or the
-    same numbers) or an earlier receipt's model in this round (likewise).
+    A model is out when its receipt's coldkey is in ``barred``, when it is an
+    earlier round's winner (the same file or the same numbers) or an earlier
+    receipt's model in this round (likewise). A barred model still counts as
+    the first receipt of its file, so the same file sent again from another
+    coldkey is a duplicate, not a way around the blacklist.
     """
     from signet.evaluation import weights as W
 
@@ -284,7 +311,10 @@ def check_weights(files: RoundFiles, entries: list[ModelEntry], *,
     by_content = {w.content_sha256: w for w in history if w.content_sha256}
     first_file: dict[str, str] = {}
     for entry in entries:
-        if entry.weights_sha256 in by_file:
+        if entry.coldkey in barred:
+            entry.rule_out(f"{BLACKLISTED}: coldkey {entry.coldkey} is on the owner's blacklist")
+            first_file.setdefault(entry.weights_sha256, entry.hotkey)
+        elif entry.weights_sha256 in by_file:
             past = by_file[entry.weights_sha256]
             entry.rule_out(f"{PAST_WINNER}: the same file as round {past.round_id}'s winner "
                            f"{past.hotkey}", copy_of=past.hotkey)
@@ -455,10 +485,12 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
                    specs: Mapping[str, ArchitectureSpec] | None = None,
                    policy: ScoringPolicy | None = None,
                    history: list[PastWinner] | None = None,
+                   barred: frozenset[str] | None = None,
                    clock: Callable[[], float] = time.monotonic,
                    heartbeat: Callable[[], None] | None = None) -> RoundResult:
-    """Score one synced round. ``policy`` defaults to the round's signed settings
-    and ``history`` to the round's signed past-winners list. ``metricx_check``
+    """Score one synced round. ``policy`` defaults to the round's signed settings,
+    ``history`` to the round's signed past-winners list and ``barred`` to the
+    round's signed coldkey blacklist. ``metricx_check``
     and ``metricx_loader`` are given the policy: its MetricX checkpoint, pinned
     files and input length are the round's."""
     started = time.monotonic()
@@ -477,6 +509,7 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
             "3.12), and a different version can clean a model's output differently. Run the "
             "validator on a Python with that Unicode version")
     history = past_winners(files) if history is None else history
+    barred = blacklist(files) if barred is None else frozenset(barred)
     if metricx_check is not None:
         try:
             metricx_check(policy)
@@ -488,7 +521,7 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
 
     try:
         check_weights(files, entries, specs=published_specs() if specs is None else specs,
-                      history=history, max_abs_weight=policy.max_abs_weight)
+                      history=history, barred=barred, max_abs_weight=policy.max_abs_weight)
         outputs = run_models(files, entries, clips, runtime_loader=runtime_loader,
                              policy=policy, clock=clock, heartbeat=heartbeat)
         score_outputs(entries, outputs, references, metricx_loader, policy)

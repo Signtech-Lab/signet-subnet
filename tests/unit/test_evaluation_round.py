@@ -425,6 +425,36 @@ class TestRound:
         assert by["crash"].reason.startswith(inference.LOAD_FAILED)
         assert all(by[h].score is None for h in ("dupe", "parrot", "slow", "crash"))
 
+    def test_a_blacklisted_coldkey_is_not_evaluated_and_cannot_win(self, world):
+        world.add("barred", 1, [paraphrase(i, 6) for i in range(6)])
+        world.add("fair", 2, [paraphrase(i, 4) for i in range(6)])
+        (world.files.dir / R.BLACKLIST_FILE).write_text(json.dumps(
+            {"round_id": world.files.round_id, "coldkeys": ["5Cbarred"]}))
+        result = world.evaluate()
+        by = {e.hotkey: e for e in result.entries}
+        assert by["barred"].reason == "blacklisted: coldkey 5Cbarred is on the owner's blacklist"
+        assert by["barred"].score is None and by["barred"].clips == []
+        assert by["fair"].status == R.SCORED and result.winner == "fair"
+
+    def test_a_blacklisted_models_file_sent_from_another_coldkey_is_a_duplicate(self, world):
+        world.add("barred", 1, [paraphrase(i, 6) for i in range(6)])
+        world.add("proxy", 2, [paraphrase(i, 6) for i in range(6)])
+        world.files.model_path("proxy").write_bytes(world.files.model_path("barred").read_bytes())
+        world.subs[1]["receipt"]["body"]["weights_sha256"] = world.subs[0]["weights_sha256"]
+        (world.files.dir / "submissions.json").write_text(json.dumps({"submissions": world.subs}))
+        result = world.evaluate(barred={"5Cbarred"})
+        by = {e.hotkey: e for e in result.entries}
+        assert by["barred"].reason.startswith("blacklisted")
+        assert by["proxy"].reason == f"{R.DUPLICATE}: the same file as barred"
+        assert result.winner is None
+
+    def test_a_wrong_rounds_blacklist_on_disk_is_refused(self, world):
+        world.add("m", 1, [paraphrase(i, 5) for i in range(6)])
+        (world.files.dir / R.BLACKLIST_FILE).write_text(json.dumps(
+            {"round_id": world.files.round_id + 1, "coldkeys": []}))
+        with pytest.raises(R.EvaluationError, match="sync the round again"):
+            world.evaluate()
+
     def test_the_same_weights_in_another_file_is_a_duplicate(self, world):
         orig = bf16_exact(fine_tune(world.base, 1))
         world.add("orig", 1, [paraphrase(i, 4) for i in range(6)], tensors=orig)

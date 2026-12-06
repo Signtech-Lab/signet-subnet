@@ -21,6 +21,9 @@ Miners serve nothing. A submission is one weights file, with no code.
   translations with MetricX-24 and chrF.
 - The best model wins the round; a tie goes to the earliest submission. A copy
   of another submission or of a past winner scores nothing.
+- The owner can blacklist a coldkey. Its hotkeys cannot submit, and validators
+  do not evaluate its models in any round whose models became final while it
+  was listed.
 - The winner holds the miner weight until the next round's result. Part of it
   may be burned (`burn_rate`).
 

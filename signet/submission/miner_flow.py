@@ -231,6 +231,9 @@ def submit(
             f"the chain says {wallet.hotkey} belongs to {elig.get('coldkey')}, "
             f"not to this wallet's coldkey {wallet.coldkey}"
         )
+    if elig.get("blacklisted"):
+        raise Refused(f"coldkey {wallet.coldkey} is on the subnet owner's blacklist: validators "
+                      "do not evaluate its models, so nothing was paid")
 
     payment: PaymentRef | None = None
     existing = elig.get("submission")

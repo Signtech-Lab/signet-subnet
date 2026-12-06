@@ -203,7 +203,8 @@ class FakeApi(ValidatorApi):
         self.objects[url] = blob
         self.submissions = {"receipt_signer": API.ss58_address,
                             "settings": round_settings(self.round_id),
-                            "past_winners": past_winners(self.round_id), "submissions": [{
+                            "past_winners": past_winners(self.round_id),
+                            "blacklist": blacklist(self.round_id), "submissions": [{
             "hotkey": hotkey, "weights_sha256": listed_sha or body["weights_sha256"],
             "weights_url": url,
             "receipt": {"body": body, "signature": P.sign_receipt(body, signer)}}]}
@@ -238,6 +239,14 @@ def past_winners(round_id: int, winners=(), *, signer=API) -> dict:
     body = {"format": PAST_WINNERS_FORMAT, "round_id": round_id, "as_of": "2027-01-07T00:32:00Z",
             "winners": list(winners)}
     return {"body": body, "signature": sign_past_winners(body, signer)}
+
+
+def blacklist(round_id: int, coldkeys=(), *, signer=API) -> dict:
+    from signet.evaldata.blacklist import BLACKLIST_FORMAT, sign_blacklist
+
+    body = {"format": BLACKLIST_FORMAT, "round_id": round_id, "as_of": "2027-01-07T00:32:00Z",
+            "coldkeys": list(coldkeys)}
+    return {"body": body, "signature": sign_blacklist(body, signer)}
 
 
 @pytest.fixture
@@ -410,6 +419,48 @@ class TestPastWinners:
         (past_winners(8), "round 8's"),
         (past_winners(7, [{**WINNER, "round_id": 7}]), "earlier round"),
         (past_winners(7, [{**WINNER, "weights_sha256": None}]), "weights_sha256"),
+    ])
+    def test_unsigned_foreign_or_malformed_lists_are_refused(self, setup, bad, message):
+        with pytest.raises(EvalFormatError, match=message):
+            self.sync_models(setup, bad)
+        assert not (setup[1].state / "rounds/000007/submissions.json").exists()
+
+
+class TestBlacklist:
+    """The owner's coldkey blacklist arrives signed with the round's models."""
+
+    BARRED = ["5Barred1", "5Barred2"]
+
+    def sync_models(self, setup, doc):
+        api, sync, _, _ = setup
+        api.publish_model("5Miner", b"weights")
+        api.submissions["blacklist"] = doc
+        files = RoundFiles(sync.state, 7)
+        fetch_models(api, files, download=api.download)
+        return files
+
+    def test_the_list_is_stored_and_scoring_reads_it(self, setup):
+        from signet.evaluation.round import blacklist as read_blacklist
+
+        files = self.sync_models(setup, blacklist(7, self.BARRED))
+        assert read_blacklist(files) == frozenset(self.BARRED)
+        stored = json.loads((files.dir / "blacklist.json").read_text())
+        assert stored["signed"]["signer"] == API.ss58_address
+
+    def test_a_round_synced_without_a_list_bars_nobody(self, setup):
+        from signet.evaluation.round import blacklist as read_blacklist
+
+        files = self.sync_models(setup, blacklist(7, self.BARRED))
+        (files.dir / "blacklist.json").unlink()
+        assert read_blacklist(files) == frozenset()
+
+    @pytest.mark.parametrize("bad, message", [
+        (None, "no signed coldkey blacklist"),
+        (blacklist(7, signer=chain.keypair_from_secret("//Mallory")), "not signed"),
+        (blacklist(8), "round 8's"),
+        (blacklist(7, ["5B", "5A"]), "sorted"),
+        (blacklist(7, ["5A", "5A"]), "once each"),
+        (blacklist(7, [""]), "SS58"),
     ])
     def test_unsigned_foreign_or_malformed_lists_are_refused(self, setup, bad, message):
         with pytest.raises(EvalFormatError, match=message):

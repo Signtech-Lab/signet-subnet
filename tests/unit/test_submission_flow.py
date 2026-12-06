@@ -38,6 +38,7 @@ class FakeApi:
         self.closes_at = closes_at
         self.slot = None
         self.coldkey_used_by = None
+        self.blacklisted = False
         self.registered = True
         self.fee_scheduled = []
         self.refuse_upload = []      # error codes to raise, in order
@@ -62,6 +63,7 @@ class FakeApi:
         return {
             "round_id": 5, "hotkey": HOTKEY, "coldkey": COLDKEY, "registered": self.registered,
             "submission": self.slot, "coldkey_used_by": self.coldkey_used_by,
+            "blacklisted": self.blacklisted,
             "fee": {"alpha_rao": self.settings["fee_alpha_rao"], "settings_version": 1},
             "fee_scheduled": self.fee_scheduled,
             "payment_max_age_seconds": self.settings["payment_max_age_seconds"],
@@ -240,6 +242,13 @@ class TestSubmit:
         with pytest.raises(F.Refused, match="one hotkey per coldkey"):
             run(env)
         assert env["chain"].payments == []
+
+    def test_a_blacklisted_coldkey_pays_nothing(self, env):
+        env["api"].blacklisted = True
+        with pytest.raises(F.Refused, match="on the subnet owner's blacklist"):
+            run(env)
+        assert env["chain"].payments == []
+        assert not [c for c in env["api"].calls if c[0] == "upload"]
 
     def test_an_unregistered_hotkey_pays_nothing(self, env):
         env["api"].registered = False

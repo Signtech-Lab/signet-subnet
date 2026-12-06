@@ -15,7 +15,10 @@ validator whitelist, and answers anyone else ``403 not_whitelisted``):
   (time limit, gates, tie margin, burn rate...), signed by the API's hotkey for
   this round and checked against the settings bounds. And the round's past
   winners (``signet.evaldata.decision``), signed by the API's hotkey: the one
-  list every validator rules resubmitted winners out against.
+  list every validator rules resubmitted winners out against. And the owner's
+  coldkey blacklist as of the moment the models became final
+  (``signet.evaldata.blacklist``), signed likewise: the models every validator
+  leaves unevaluated.
 * **Clips.** From the release (close + the sync period), the bundle: the
   release record's signature is checked, the bundle's manifest against the
   commitment, every clip against the manifest, and the whole file against the
@@ -29,6 +32,7 @@ Layout, under ``<state>/rounds/<round>/``:
     submissions.json             the accepted models, with their receipts
     settings.json                the round's scoring settings, signed by the API
     past_winners.json            earlier rounds' winners, signed by the API
+    blacklist.json               the coldkeys barred from the round, signed by the API
     models/<hotkey>.safetensors  each model, verified
     bundle.tar                   the bundle, verified
     release.json                 the signed release record
@@ -195,11 +199,13 @@ def fetch_models(api: ValidatorApi, files: RoundFiles, *, download: Download = h
         raise EvalFormatError(f"receipts are signed by {answer.get('receipt_signer')}, "
                               f"not the API hotkey {signer}")
     settings = check_round_settings(answer.get("settings"), files.round_id, signer)
+    from signet.evaldata.blacklist import BlacklistError, check_blacklist
     from signet.evaldata.decision import DecisionError, check_past_winners
 
     try:
         past = check_past_winners(answer.get("past_winners"), files.round_id, signer)
-    except DecisionError as exc:
+        barred = check_blacklist(answer.get("blacklist"), files.round_id, signer)
+    except (DecisionError, BlacklistError) as exc:
         raise EvalFormatError(str(exc)) from None
     kept = []
     for sub in answer["submissions"]:
@@ -223,6 +229,9 @@ def fetch_models(api: ValidatorApi, files: RoundFiles, *, download: Download = h
     _write_json(files.dir / "past_winners.json", {
         "round_id": files.round_id, "as_of": past["as_of"], "winners": past["winners"],
         "signed": {**answer["past_winners"], "signer": signer}})
+    _write_json(files.dir / "blacklist.json", {
+        "round_id": files.round_id, "as_of": barred["as_of"], "coldkeys": barred["coldkeys"],
+        "signed": {**answer["blacklist"], "signer": signer}})
     _write_json(files.dir / "submissions.json", {"round_id": files.round_id, "submissions": kept})
     log.info("round %s: %s model(s) synced", files.round_id, len(kept))
     return kept

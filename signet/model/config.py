@@ -32,8 +32,8 @@ DESCRIPTION = ("SHuBERT-style sign encoder (DINOv2 face/hand crops + upper-body 
 #: frame of 30 fps video).
 FPS = 15
 
-#: Longest input, in frames (40 s at FPS). Longer clips are cut here.
-MAX_FRAMES = 600
+#: Longest input, in frames (120 s at FPS). Longer clips are cut here.
+MAX_FRAMES = 1800
 
 #: Input streams, in the order the encoder concatenates them, and their widths.
 STREAMS: tuple[str, ...] = ("face", "left_hand", "right_hand", "body_posture")

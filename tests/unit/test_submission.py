@@ -367,6 +367,29 @@ class TestSettings:
         with pytest.raises(SettingsError, match=r"missing fields \['max_parameters'\].*unknown"):
             SubmissionSettings.from_dict(doc)
 
+    def test_the_translation_limit_can_be_raised_as_far_as_metricx_has_room(self):
+        from signet.submission.settings import check_scoring, metricx_room
+
+        assert (metricx_room(384), metricx_room(512), metricx_room(1013)) == (592, 784, 1536)
+        roomy = SubmissionSettings.from_dict(settings_doc(max_translation_bytes=1013))
+        assert roomy.max_translation_bytes == 1013              # fits the default 1536 tokens
+        with pytest.raises(SettingsError, match="metricx_max_input_tokens of at least 1537"):
+            SubmissionSettings.from_dict(settings_doc(max_translation_bytes=1014))
+        with pytest.raises(SettingsError, match="metricx_max_input_tokens of at least"):
+            check_scoring({**SubmissionSettings.from_dict(settings_doc()).scoring(),
+                           "max_translation_bytes": 1500})
+        longest = SubmissionSettings.from_dict(settings_doc(max_translation_bytes=2048,
+                                                            metricx_max_input_tokens=3088))
+        assert check_scoring(longest.scoring())["max_translation_bytes"] == 2048
+        with pytest.raises(SettingsError, match="outside"):
+            SubmissionSettings.from_dict(settings_doc(max_translation_bytes=2049,
+                                                      metricx_max_input_tokens=4096))
+
+    def test_the_model_reads_two_minutes_of_video(self):
+        from signet.model.config import FPS, MAX_FRAMES
+
+        assert MAX_FRAMES / FPS == 120.0
+
     def test_bounds_and_types_are_enforced(self):
         pins = {"model.safetensors": "ab" * 32}
         for change in (

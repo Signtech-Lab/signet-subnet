@@ -7,8 +7,12 @@ validator whitelist, and answers anyone else ``403 not_whitelisted``):
 * **Watch.** While a round runs, ``/rounds/current`` publishes the hash of the
   round's evaluation data. The validator writes down the first value it sees
   for each round. That record is the validator's own, not the API's: if the
-  API later released data with another hash, the selection was changed after
-  models arrived, and the validator refuses it.
+  API later released data with another hash, the selection was changed behind
+  the round's back, and the validator refuses it. The owner may draw a round's
+  data again while the round is open; the API then publishes the replaced hash
+  beside the new one (``eval_commitment_replaced``), and a validator that sees
+  this before the round closes takes the new hash. After the close nothing
+  about a round's data can change.
 * **Models.** From the completion deadline, the round's accepted models: each
   receipt's signature is checked against the API's hotkey and each file's
   sha256 against its receipt. With them, the settings the round is scored with
@@ -124,7 +128,17 @@ def _sha256(path: Path) -> str:
 
 
 class CommitmentLog:
-    """Each round's commitment as this validator first saw it published."""
+    """Each round's commitment as this validator saw it published.
+
+    A commitment says a round's evaluation data was fixed without seeing the
+    models. The owner may draw a round's data again while the round is still
+    open; the API then publishes the new commitment together with the ones it
+    replaced. This validator goes along with that only if it sees the change
+    itself before the round closes, and the API lists the commitment it had
+    seen as replaced. A change it first sees after the close, or one the API
+    does not own up to, is refused as before: the round's data will not match
+    what was written down here.
+    """
 
     def __init__(self, path: Path):
         self.path = path
@@ -137,8 +151,11 @@ class CommitmentLog:
     def get(self, round_id: int) -> dict | None:
         return self._load().get(str(round_id))
 
-    def record(self, round_id: int, commitment: str, *, seen_at: str) -> None:
-        """Write down the first sighting; shout if the published value ever changes."""
+    def record(self, round_id: int, commitment: str, *, seen_at: str,
+               replaced: tuple[str, ...] = (), still_open: bool = False) -> None:
+        """Write down the first sighting. If the published value changes: accept
+        it when the round is still open and the API lists what was seen here as
+        replaced; shout otherwise."""
         seen = self._load()
         first = seen.get(str(round_id))
         if first is None:
@@ -146,9 +163,32 @@ class CommitmentLog:
             _write_json(self.path, seen)
             log.info("round %s: evaluation data committed as %s", round_id, commitment)
         elif first["commitment"] != commitment:
+            if still_open and first["commitment"] in replaced:
+                history = [*first.get("replaced", []),
+                           {"commitment": first["commitment"], "first_seen": first["first_seen"],
+                            "replaced_seen": seen_at}]
+                seen[str(round_id)] = {"commitment": commitment, "first_seen": seen_at,
+                                       "replaced": history}
+                _write_json(self.path, seen)
+                log.warning("round %s: the owner replaced the evaluation data's commitment %s "
+                            "(seen %s) with %s while the round was open; this round is now "
+                            "checked against the new one", round_id, first["commitment"],
+                            first["first_seen"], commitment)
+                return
             log.error("round %s: the API now publishes commitment %s, but %s was published "
                       "at %s; this round's evaluation data will be refused",
                       round_id, commitment, first["commitment"], first["first_seen"])
+
+
+def _open_now(current: dict) -> bool:
+    """Whether the round the API calls current is still open by this machine's clock."""
+    try:
+        closes = datetime.fromisoformat(str(current["closes_at"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return False
+    if closes.tzinfo is None:
+        closes = closes.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) < closes
 
 
 def observe(api: ApiClient, commitments: CommitmentLog) -> dict:
@@ -156,11 +196,14 @@ def observe(api: ApiClient, commitments: CommitmentLog) -> dict:
     current = api.round_current()
     commitment = current.get("eval_commitment")
     if commitment:
-        commitments.record(int(current["round_id"]), commitment, seen_at=current.get("now") or _now())
+        listed = current.get("eval_commitment_replaced")
+        replaced = tuple(entry["commitment"] for entry in listed
+                         if isinstance(entry, dict) and isinstance(entry.get("commitment"), str)) \
+            if isinstance(listed, list) else ()
+        commitments.record(int(current["round_id"]), commitment,
+                           seen_at=current.get("now") or _now(), replaced=replaced,
+                           still_open=_open_now(current))
     return current
-
-
-# --------------------------------------------------------------------- one round
 
 
 @dataclass

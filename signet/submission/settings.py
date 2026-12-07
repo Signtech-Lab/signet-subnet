@@ -82,9 +82,9 @@ BOUNDS: dict[str, tuple[int, int]] = {
     "upload_credential_ttl_seconds": (900, 7 * 86400),
     "complete_grace_seconds": (0, 6 * 3600),
     # MetricX reads at most metricx_max_input_tokens tokens of hypothesis plus
-    # reference and cuts from the end; 512 bytes of the worst-tokenising text
-    # still leave the reference room in 1024 tokens.
-    "max_translation_bytes": (64, 512),
+    # reference and cuts from the end, where the reference is. A limit above
+    # what that leaves room for is refused (see METRICX_ROOM).
+    "max_translation_bytes": (64, 2048),
     "gate_max_length_slack_words": (0, 100),
     "gate_repeat_ngram": (1, 10),
     "gate_repeat_limit": (2, 100),
@@ -235,7 +235,9 @@ FIELD_HELP: dict[str, str] = {
     "upload_credential_ttl_seconds": "How long an upload credential lasts, in seconds.",
     "complete_grace_seconds": "How long after the round closes an upload may still be completed. "
                               "At most eval_data_delay_seconds - eval_decision_margin_seconds.",
-    "max_translation_bytes": "Longest translation kept, in UTF-8 bytes; decoding stops here.",
+    "max_translation_bytes": "Longest translation kept, in UTF-8 bytes; decoding stops here. "
+                             "MetricX must have room for it and a reference as long: at most "
+                             "(metricx_max_input_tokens - 16) / 1.5 bytes.",
     "score_weight_metricx": "Weight of MetricX in a clip's score; chrF gets 1 minus this.",
     "min_winning_score": "A model must score above this (0-100) to win; otherwise the burn "
                          "UID gets all the weight.",
@@ -493,6 +495,7 @@ def check_scoring(doc: object) -> dict[str, object]:
         values[name] = value
     if values["gate_min_length_ratio"] >= values["gate_max_length_ratio"]:
         raise SettingsError("gate_min_length_ratio must be below gate_max_length_ratio")
+    _check_metricx_room(values)
     return values
 
 
@@ -520,8 +523,33 @@ def _pins(value: object) -> dict[str, str]:
     return dict(sorted(value.items()))
 
 
+def metricx_room(max_translation_bytes: int) -> int:
+    """The MetricX input tokens a translation limit needs.
+
+    MetricX reads ``candidate: <hyp> reference: <ref>`` and cuts what is past
+    its input length off the end, which is the reference: a translation long
+    enough in tokens would push the reference out, and MetricX would score it
+    blind. So the input must hold the longest translation at its worst (text
+    chosen to tokenise badly stays under one token per byte; measured: 0.77)
+    and a reference as long (English: about 0.3 tokens per byte, counted here
+    as 0.5), with 16 tokens for the words around them.
+    """
+    return max_translation_bytes + (max_translation_bytes + 1) // 2 + 16
+
+
+def _check_metricx_room(doc: dict) -> None:
+    need = metricx_room(doc["max_translation_bytes"])
+    if need > doc["metricx_max_input_tokens"]:
+        raise SettingsError(
+            f"max_translation_bytes={doc['max_translation_bytes']} needs "
+            f"metricx_max_input_tokens of at least {need} (it is "
+            f"{doc['metricx_max_input_tokens']}): a longer translation could push the reference "
+            "out of what MetricX reads")
+
+
 def _check_cross_fields(doc: dict) -> None:
     """Rules that tie two fields together."""
+    _check_metricx_room(doc)
     room = doc["eval_data_delay_seconds"] - doc["eval_decision_margin_seconds"]
     if doc["complete_grace_seconds"] > room:
         raise SettingsError(

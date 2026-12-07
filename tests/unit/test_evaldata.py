@@ -271,6 +271,81 @@ class TestSync:
         assert sync.commitments.get(8) == {"commitment": m.commitment(),
                                            "first_seen": "2027-01-08T00:01:00Z"}
 
+    def replaced_round(self, api, m, **changes):
+        """Round 8 first seen as ``old``; then the API publishes ``m``'s commitment."""
+        old = "sha256:" + "55" * 32
+        api.current = {"round_id": 8, "now": "2027-01-08T00:01:00Z", "eval_commitment": old,
+                       "closes_at": "2999-01-01T00:00:00Z"}
+        return old, {**api.current, "now": "2027-01-08T05:00:00Z",
+                     "eval_commitment": m.commitment(),
+                     "eval_commitment_replaced": [{"commitment": old,
+                                                   "committed_at": "2027-01-07T23:45:00Z",
+                                                   "replaced_at": "2027-01-08T04:59:00Z"}],
+                     **changes}
+
+    def test_a_commitment_replaced_in_the_open_while_the_round_runs_is_taken(self, setup, caplog):
+        api, sync, m, _ = setup
+        old, after = self.replaced_round(api, m)
+        sync.tick()
+        api.current = after
+        with caplog.at_level("WARNING"):
+            sync.tick()
+        assert sync.commitments.get(8) == {
+            "commitment": m.commitment(), "first_seen": "2027-01-08T05:00:00Z",
+            "replaced": [{"commitment": old, "first_seen": "2027-01-08T00:01:00Z",
+                          "replaced_seen": "2027-01-08T05:00:00Z"}]}
+        assert "replaced the evaluation data's commitment" in caplog.text
+        sync.tick()                                              # seeing it again changes nothing
+        assert len(sync.commitments.get(8)["replaced"]) == 1
+
+    def test_a_change_the_api_does_not_list_as_a_replacement_is_refused(self, setup):
+        api, sync, m, _ = setup
+        old, after = self.replaced_round(api, m, eval_commitment_replaced=[])
+        sync.tick()
+        api.current = after
+        sync.tick()
+        assert sync.commitments.get(8)["commitment"] == old
+
+    def test_a_replacement_that_names_another_commitment_is_refused(self, setup):
+        api, sync, m, _ = setup
+        old, after = self.replaced_round(api, m, eval_commitment_replaced=[
+            {"commitment": "sha256:" + "66" * 32}, "junk", {"commitment": 7}])
+        sync.tick()
+        api.current = after
+        sync.tick()
+        assert sync.commitments.get(8)["commitment"] == old
+
+    def test_a_replacement_first_seen_after_the_round_closed_is_refused(self, setup):
+        api, sync, m, _ = setup
+        old, after = self.replaced_round(api, m, closes_at="2020-01-01T00:00:00Z")
+        sync.tick()
+        api.current = after
+        sync.tick()
+        assert sync.commitments.get(8)["commitment"] == old
+
+    def test_the_clips_of_a_replaced_round_are_checked_against_the_new_commitment(self, setup):
+        api, sync, m, blob = setup
+        log = CommitmentLog(sync.state / "eval-commitments.json")
+        old = "sha256:" + "55" * 32
+        log.record(7, old, seen_at="2027-01-07T00:00:10Z")
+        log.record(7, m.commitment(), seen_at="2027-01-07T06:00:00Z", replaced=(old,),
+                   still_open=True)
+        api.publish_bundle(m, blob)
+        sync.fetch_round(7)
+        assert status(sync).get("eval")
+        kept = json.loads((sync.state / "rounds/000007/release.json").read_text())
+        assert kept["commitment_seen"]["replaced"][0]["commitment"] == old
+
+    def test_the_clips_committed_before_a_replacement_are_refused(self, setup):
+        api, sync, m, blob = setup
+        log = CommitmentLog(sync.state / "eval-commitments.json")
+        log.record(7, m.commitment(), seen_at="2027-01-07T00:00:10Z")
+        log.record(7, "sha256:" + "77" * 32, seen_at="2027-01-07T06:00:00Z",
+                   replaced=(m.commitment(),), still_open=True)
+        api.publish_bundle(m, blob)                              # the data replaced, released anyway
+        with pytest.raises(EvalFormatError, match="changed after models arrived"):
+            sync.fetch_round(7)
+
     def test_models_then_clips(self, setup):
         api, sync, m, blob = setup
         assert sync.fetch_round(7) == {}                       # nothing out yet

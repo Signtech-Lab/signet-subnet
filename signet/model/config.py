@@ -32,8 +32,10 @@ DESCRIPTION = ("SHuBERT-style sign encoder (DINOv2 face/hand crops + upper-body 
 #: frame of 30 fps video).
 FPS = 15
 
-#: Longest input, in frames (40 s at FPS). Longer clips are cut here.
-MAX_FRAMES = 600
+#: Longest input, in frames (120 s at FPS). Longer clips are cut here. Not part
+#: of the weights: the encoder's position embedding is convolutional and ByT5's
+#: positions are relative, so no tensor's shape depends on it.
+MAX_FRAMES = 1800
 
 #: Input streams, in the order the encoder concatenates them, and their widths.
 STREAMS: tuple[str, ...] = ("face", "left_hand", "right_hand", "body_posture")

@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
 import platform
 import time
@@ -480,36 +479,6 @@ def score_outputs(entries: list[ModelEntry], outputs: Mapping[str, list[str]],
 # --------------------------------------------------------------------- the round
 
 
-#: Set on a validator to ``SIGNET_MAX_WINNING_SCORE`` to cap the winning score
-#: without the value ever reaching the signed settings, the API or the chain.
-MAX_WINNING_SCORE_ENV = "SIGNET_MAX_WINNING_SCORE"
-
-
-def _winning_ceiling(override: float | None, min_score: float) -> float:
-    """This validator's private winning-score ceiling.
-
-    From ``override`` when given (tests), else the ``SIGNET_MAX_WINNING_SCORE``
-    environment variable, else no ceiling (``C.MAX_WINNING_SCORE``). A valid
-    model scoring above it cannot win. The value is read from the validator's own
-    environment so it never appears in the public settings a round is signed with.
-    """
-    if override is not None:
-        value = float(override)
-    else:
-        raw = os.environ.get(MAX_WINNING_SCORE_ENV)
-        if raw is None or not raw.strip():
-            return C.MAX_WINNING_SCORE
-        try:
-            value = float(raw)
-        except ValueError:
-            raise EvaluationError(f"{MAX_WINNING_SCORE_ENV}={raw!r} is not a number") from None
-    if not math.isfinite(value) or not min_score <= value <= C.MAX_WINNING_SCORE:
-        raise EvaluationError(
-            f"the winning-score ceiling {value} must be between the round's min_winning_score "
-            f"({min_score}) and {C.MAX_WINNING_SCORE}")
-    return value
-
-
 def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy], PairScorer],
                    metricx_check: Callable[[ScoringPolicy], None] | None = None,
                    runtime_loader: Callable[[str], inference.Runtime] = inference.load_runtime,
@@ -517,21 +486,13 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
                    policy: ScoringPolicy | None = None,
                    history: list[PastWinner] | None = None,
                    barred: frozenset[str] | None = None,
-                   max_winning_score: float | None = None,
                    clock: Callable[[], float] = time.monotonic,
                    heartbeat: Callable[[], None] | None = None) -> RoundResult:
     """Score one synced round. ``policy`` defaults to the round's signed settings,
     ``history`` to the round's signed past-winners list and ``barred`` to the
     round's signed coldkey blacklist. ``metricx_check``
     and ``metricx_loader`` are given the policy: its MetricX checkpoint, pinned
-    files and input length are the round's.
-
-    ``max_winning_score`` is a private ceiling (default: this validator's
-    ``SIGNET_MAX_WINNING_SCORE`` environment variable, or no ceiling): a valid
-    model scoring above it cannot win, so a model whose score is too high to be
-    honest translation does not take the round. It is read from the validator's
-    own environment, never from the signed settings, so the value stays off the
-    public API and the chain."""
+    files and input length are the round's."""
     started = time.monotonic()
     status = files.status()
     if status.get("void"):
@@ -541,7 +502,6 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
         raise EvaluationError(f"round {files.round_id} is not synced yet "
                               "(signet validator sync)")
     policy = load_policy(files) if policy is None else policy
-    ceiling = _winning_ceiling(max_winning_score, policy.min_winning_score)
     if unicodedata.unidata_version != policy.unicode_version:
         raise EvaluationError(
             f"this Python has Unicode {unicodedata.unidata_version}; the round's settings "
@@ -571,15 +531,7 @@ def evaluate_round(files: RoundFiles, *, metricx_loader: Callable[[ScoringPolicy
     best = winner.pick_winner([winner.Candidate(e.hotkey, e.completed_at, e.score)
                                for e in entries if e.valid and e.score is not None],
                               min_score=policy.min_winning_score,
-                              max_score=ceiling,
                               tie_epsilon=policy.tie_epsilon)
-    if ceiling < C.MAX_WINNING_SCORE:
-        over_ceiling = [e for e in entries if e.valid and e.score is not None
-                        and e.score > ceiling + 1e-9]
-        if over_ceiling:
-            log.info("round %s: %d model(s) scored above the private ceiling and cannot win: %s",
-                     files.round_id, len(over_ceiling),
-                     ", ".join(f"{e.hotkey[:8]} {e.score}" for e in over_ceiling))
     result = RoundResult(files.round_id, False, best.hotkey if best else None, entries, _now(),
                          round(time.monotonic() - started, 3), rules(policy),
                          burn_rate=policy.burn_rate, burn_uid=policy.burn_uid)

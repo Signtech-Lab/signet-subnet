@@ -143,14 +143,6 @@ UNICODE_VERSION: Final[str] = "15.0.0"
 #: A valid model must score above this to be paid.
 MIN_WINNING_SCORE: Final[float] = 0.0
 
-#: Default winning-score ceiling: 100.0 is no ceiling (a score is 0-100). A
-#: validator may set a lower one privately in its ``SIGNET_MAX_WINNING_SCORE``
-#: environment variable (see signet.evaluation.round); a valid model scoring
-#: above it cannot win, so a score too high to be honest translation (the mark
-#: of one that memorised the public evaluation corpus) does not take the round.
-#: The active value is never put in the signed settings, the API or the chain.
-MAX_WINNING_SCORE: Final[float] = 100.0
-
 #: Scores within this of the best count as tied; the earliest receipt among
 #: them wins. It absorbs hardware drift in the metrics, not sampling noise.
 TIE_EPSILON: Final[float] = 0.05

@@ -21,6 +21,8 @@ Miners serve nothing. A submission is one weights file, with no code.
   translations with MetricX-24 and chrF.
 - The best model wins the round; a tie goes to the earliest submission. A copy
   of another submission or of a past winner scores nothing.
+- Each round's winning weights file is public once the round's result is
+  published: `signet miner winner` downloads it and checks its hash.
 - The owner can blacklist a coldkey. Its hotkeys cannot submit, and validators
   do not evaluate its models in any round whose models became final while it
   was listed.
@@ -57,6 +59,9 @@ signet miner features --videos ./videos --out ./features --workers 8
 signet miner train --init ./init.safetensors --features ./features \
     --train train.jsonl --dev dev.jsonl --out model.safetensors
 ```
+
+To start from the newest round's winner instead, download it with
+`signet miner winner` and pass that file to `--init`.
 
 The model reads features, not video. Extract your training data with
 `signet miner features` so you train on the inputs validators compute.
@@ -170,6 +175,7 @@ round of each release.
 | `signet miner check` | Check a weights file the way the API will |
 | `signet miner submit` | Burn the fee, upload, and get a signed receipt |
 | `signet miner status` | Show your submission for a round |
+| `signet miner winner` | Download a round's winning weights file, verified |
 | `signet validator run` | Sync rounds, score them and set weights |
 | `signet validator copy` | Set weights from the owner's published decisions |
 | `signet validator metricx` | Download and convert MetricX-24 |

@@ -6,6 +6,7 @@
     signet miner check      check a weights file the way the API will
     signet miner submit     pay the fee, upload, and get a signed receipt
     signet miner status     show your submission for a round
+    signet miner winner     download a round's winning weights file, verified
 
     signet validator run         sync rounds, score them and set weights
     signet validator copy        set weights from the owner's published decisions
@@ -67,6 +68,8 @@ GROUPS: dict[str, tuple[str, tuple[Command, ...]]] = {
                     "pay the fee, upload, and get a signed receipt"),
             Command("status", "scripts/submission_status.py",
                     "show your submission for a round"),
+            Command("winner", "scripts/download_winner.py",
+                    "download a round's winning weights file, verified"),
         ),
     ),
     "validator": (

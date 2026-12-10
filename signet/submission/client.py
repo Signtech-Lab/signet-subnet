@@ -144,6 +144,12 @@ class ApiClient:
     def round_current(self) -> dict:
         return self._get(P.PATH_ROUND_CURRENT)
 
+    def rounds(self) -> dict:
+        return self._get(P.PATH_RESULTS_ROUNDS)
+
+    def winner_model(self, round_id: int) -> dict:
+        return self._get(P.path_winner_model(round_id))
+
     # -- signed -----------------------------------------------------------
 
     def eligibility(self) -> dict:

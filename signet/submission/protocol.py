@@ -51,6 +51,14 @@ def path_my_submission(round_id: int) -> str:
     return f"{PREFIX}/me/submissions/{int(round_id)}"
 
 
+#: Published round results, and each round winner's weights file.
+PATH_RESULTS_ROUNDS = "/api/rounds"
+
+
+def path_winner_model(round_id: int) -> str:
+    return f"{PATH_RESULTS_ROUNDS}/{int(round_id)}/winner-model"
+
+
 def path_round_submissions(round_id: int) -> str:
     return f"{PREFIX}/rounds/{int(round_id)}/submissions"
 

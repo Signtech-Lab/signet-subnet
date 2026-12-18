@@ -155,8 +155,8 @@ signet validator copy --netuid <n> --api-hotkey <API SS58> \
 ```
 
 This sets the weights the owner's reference validator decided, after checking
-the API hotkey's signature. It needs a validator permit or a whitelist entry,
-and nothing else.
+the API hotkey's signature. It needs a whitelist entry; a validator permit alone
+is not enough.
 
 ### Upgrades
 
